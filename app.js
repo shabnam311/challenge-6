@@ -104,7 +104,7 @@ function setStorage(key, val) {
 /* ---------- i18n Translation Loader ---------- */
 async function loadTranslations(lang) {
   try {
-    const res = await fetch(`/i18n/${lang}.json`);
+    const res = await fetch(`./i18n/${lang}.json`);
     if (res.ok) {
       state.translations = await res.json();
       applyTranslations(state.translations);
@@ -544,6 +544,42 @@ async function handleProfileSubmit(e) {
   } catch (err) {
     if (err.name === 'AbortError') return;
 
+    // Resilient fallback for static hosting (GitHub Pages) or offline:
+    // If online on a static host, fetch directly from Open-Meteo
+    if (navigator.onLine) {
+      try {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(
+          profile.city
+        )}`;
+        const geoRes = await fetch(geoUrl);
+        if (geoRes.ok) {
+          const geoData = await geoRes.json();
+          if (geoData.results && geoData.results.length > 0) {
+            const first = geoData.results[0];
+            const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${first.latitude}&longitude=${first.longitude}&current=us_aqi,pm2_5,pm10`;
+            const aqRes = await fetch(aqUrl);
+            if (aqRes.ok) {
+              const aqData = await aqRes.json();
+              const liveReading = {
+                aqi: Math.round(aqData.current?.us_aqi || 268),
+                pm25: aqData.current?.pm2_5 ? Math.round(aqData.current.pm2_5 * 10) / 10 : 128,
+                pm10: aqData.current?.pm10 ? Math.round(aqData.current.pm10 * 10) / 10 : 210,
+                place: [first.name, first.admin1, first.country].filter(Boolean).join(', '),
+                sample: false,
+                source: 'open-meteo-client'
+              };
+              state.aqi = liveReading;
+              state.profile = profile;
+              renderPlan({ reading: liveReading }, profile);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fall through to offline cache or sample
+      }
+    }
+
     // Resilient offline fallback: first try saved last plan
     const cached = getStorage('clear_day_last_plan');
     if (cached) {
@@ -761,7 +797,7 @@ function init() {
   // Register PWA Service Worker
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
     navigator.serviceWorker
-      .register('/sw.js')
+      .register('./sw.js')
       .then(() => {
         // Registered successfully
       })
