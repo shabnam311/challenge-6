@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clear-day-v1';
+const CACHE_NAME = 'clear-day-v1.2.0';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -33,17 +33,28 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // API calls: Network-first, fallback to offline cached response if available
+  // API calls: Network-only (offline resilience is managed via client engine & localStorage)
   if (url.pathname.startsWith('/api/')) {
+    return;
+  }
+
+  // Navigation requests (HTML document): Network-First, fallback to cached shell
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return caches.match(event.request);
-      })
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match('/index.html') || caches.match('/'))
     );
     return;
   }
 
-  // Static shell: Cache-first, background refresh (Stale-While-Revalidate)
+  // Static shell assets (CSS, JS, SVG, i18n JSON): Stale-While-Revalidate
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
