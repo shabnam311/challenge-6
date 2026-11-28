@@ -1,15 +1,15 @@
 const CACHE_NAME = 'clear-day-v1.2.0';
 const SHELL_ASSETS = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/app.js',
-  '/manifest.webmanifest',
-  '/i18n/en.json',
-  '/i18n/hi.json',
-  '/i18n/ta.json',
-  '/icons/icon-192.svg',
-  '/icons/icon-512.svg'
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './manifest.webmanifest',
+  './i18n/en.json',
+  './i18n/hi.json',
+  './i18n/ta.json',
+  './icons/icon-192.svg',
+  './icons/icon-512.svg'
 ];
 
 self.addEventListener('install', (event) => {

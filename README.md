@@ -11,9 +11,11 @@
 
 ---
 
-## Quickstart
+## Live Demo & Quickstart
 
-Clear Day runs out-of-the-box with **zero API keys required**, using a built-in 45-city coordinates table and deterministic rule models:
+- **Live Web App (GitHub Pages)**: [https://shabnam311.github.io/challenge-6/](https://shabnam311.github.io/challenge-6/)
+
+Clear Day also runs locally with **zero API keys required**, using a built-in 45-city coordinates table and deterministic rule models:
 
 ```bash
 git clone https://github.com/shabnam311/challenge-6.git
