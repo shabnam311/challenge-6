@@ -665,26 +665,76 @@ async function handleAskQuestion() {
     const data = await res.json();
     out.textContent = String(data.answer || '').slice(0, 2000);
   } catch {
-    // Graceful offline fallback
+    // Dual-Architecture Fallback:
+    // 1. If running on static host (GitHub Pages) and user has configured a Gemini API key in localStorage
+    const clientKey = getStorage('clear_day_gemini_key');
+    if (clientKey && navigator.onLine) {
+      try {
+        const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          clientKey
+        )}`;
+        const contextStr = `Location: ${state.aqi.place || state.profile?.city || 'Local area'} | Current AQI: ${state.aqi.aqi} | PM2.5: ${state.aqi.pm25 || 'N/A'} | Household: Kids=${state.profile?.kids ? 'Yes' : 'No'}, Elders=${state.profile?.elders ? 'Yes' : 'No'}, Pregnant=${state.profile?.preg ? 'Yes' : 'No'}, Respiratory/Heart=${state.profile?.cond ? 'Yes' : 'No'} | Commute: ${state.profile?.mode || 'N/A'}, ${state.profile?.km || 'N/A'} km | Fuel: ${state.profile?.fuel || 'N/A'}, Purifier: ${state.profile?.purifier ? 'Yes' : 'No'}`;
+        const sysInstruction = `You are Clear Day, an authoritative urban air quality advisor. Answer in 2-3 sentences grounded in the context data. Always conclude health answers with: "This is general guidance, not medical advice." Context: ${contextStr}`;
+
+        const gRes = await fetch(geminiEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: q }] }],
+            systemInstruction: { parts: [{ text: sysInstruction }] },
+            generationConfig: {
+              temperature: 0.3,
+              maxOutputTokens: 250
+            }
+          })
+        });
+
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          const candidateText = gData.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (candidateText && candidateText.trim()) {
+            out.textContent = candidateText.trim().slice(0, 2000);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to rich local reasoning engine
+      }
+    }
+
+    // 2. Offline / Zero-Key Grounded Reasoning Engine
     const s = q.toLowerCase();
     const lvl = bandIndex(state.aqi.aqi);
-    let fallback = `I can help with children, masks, purifiers, exercise and your commute. Current AQI in ${state.aqi.place} is ${state.aqi.aqi} (${BANDS[lvl].name}).`;
-    if (/(child|kid|school|play)/.test(s)) {
+    let fallback = `Current AQI in ${state.aqi.place || 'your area'} is ${state.aqi.aqi} (${BANDS[lvl].name}).`;
+    if (/(preg|expecting|maternity|unborn)/.test(s)) {
+      fallback =
+        lvl >= 2
+          ? `Fine PM2.5 crosses into maternal circulation. With AQI ${state.aqi.aqi}, stay indoors in a filtered room and wear a fitted N95 respirator if leaving home.`
+          : `AQI ${state.aqi.aqi} is manageable, but avoid heavy traffic corridors during peak inversion hours.`;
+    } else if (/(asthma|copd|bronchitis|heart|breath|wheez)/.test(s)) {
+      fallback =
+        lvl >= 2
+          ? `With high smog (AQI ${state.aqi.aqi}), keep reliever inhalers accessible, run indoor filtration continuously, and strictly avoid morning outdoor exertion.`
+          : `Keep standard medications on hand and monitor symptoms closely.`;
+    } else if (/(child|kid|school|play|baby)/.test(s)) {
       fallback =
         lvl >= 2
           ? `With AQI ${state.aqi.aqi}, keep outdoor play short or move it indoors. If your child goes out, choose midday and a well-fitted N95 or FFP2 mask made for small faces.`
           : `AQI ${state.aqi.aqi} is fine for most children. Watch for coughing or wheezing and ease off if it starts.`;
-    } else if (/(mask|n95)/.test(s)) {
+    } else if (/(mask|n95|ffp2|kn95|cloth)/.test(s)) {
       fallback =
         'For smog, a well-fitted N95, FFP2 or KN95 mask filters most fine particles. Cloth and surgical masks do little. Check for gaps around the nose and cheeks.';
-    } else if (/(purifier|filter)/.test(s)) {
+    } else if (/(purifier|filter|hepa|box-fan)/.test(s)) {
       fallback =
-        'Pick a purifier with a HEPA filter and a clean-air rate suited to your room size. Run it in the room you use most, keep windows closed, and replace filters on schedule.';
-    } else if (/(exercise|run|walk|jog|gym)/.test(s)) {
+        'Pick a purifier with a HEPA filter or build a low-cost DIY box-fan cleaner. Run it in the bedroom with doors closed and replace filters on schedule.';
+    } else if (/(exercise|run|walk|jog|gym|cycling)/.test(s)) {
       fallback =
         lvl >= 2
-          ? `AQI is ${state.aqi.aqi}. Move your workout indoors today. If you must go out, choose midday and keep it light.`
-          : `AQI is ${state.aqi.aqi}. Outdoor exercise is reasonable. Choose quieter streets.`;
+          ? `AQI is ${state.aqi.aqi}. Move your workout indoors today. If you must go out, choose midday (12–4 pm) and keep it light.`
+          : `AQI is ${state.aqi.aqi}. Outdoor exercise is reasonable. Choose quieter residential streets.`;
+    } else if (/(commute|traffic|metro|bus|car)/.test(s)) {
+      fallback =
+        'Switching to electric metro or train avoids trapped road-level particulate plumes and cuts weekly transport emissions significantly.';
     }
     out.textContent = `${fallback} This is general guidance, not medical advice.`;
   }
@@ -718,6 +768,38 @@ function init() {
   $('shareBtn').addEventListener('click', sharePlan);
   $('rwaBtn')?.addEventListener('click', shareRwaBulletin);
   $('printBtn')?.addEventListener('click', () => window.print());
+
+  const apiKeyBtn = $('apiKeyBtn');
+  if (apiKeyBtn) {
+    const existingKey = getStorage('clear_day_gemini_key');
+    if (existingKey) {
+      apiKeyBtn.textContent = 'AI Key: Active';
+      apiKeyBtn.setAttribute('aria-pressed', 'true');
+    }
+    apiKeyBtn.addEventListener('click', () => {
+      const current = getStorage('clear_day_gemini_key') || '';
+      const entered = window.prompt(
+        'Optional Google Gemini API Key for client-side live AI on GitHub Pages:\n(Leave empty to remove or use built-in offline reasoning)',
+        current
+      );
+      if (entered !== null) {
+        const trimmed = entered.trim();
+        if (trimmed) {
+          setStorage('clear_day_gemini_key', trimmed);
+          apiKeyBtn.textContent = 'AI Key: Active';
+          apiKeyBtn.setAttribute('aria-pressed', 'true');
+        } else {
+          try {
+            window.localStorage?.removeItem('clear_day_gemini_key');
+          } catch {
+            // ignore
+          }
+          apiKeyBtn.textContent = 'AI Key';
+          apiKeyBtn.setAttribute('aria-pressed', 'false');
+        }
+      }
+    });
+  }
 
   // Online / Offline connectivity status listeners
   window.addEventListener('offline', () => {
