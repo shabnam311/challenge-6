@@ -14,6 +14,7 @@ import { generateCalendarReminderUrl } from '../services/calendar.js';
 import { validate, cityQuerySchema, planBodySchema } from '../middleware/validate.js';
 import { aiLimiter } from '../middleware/rateLimit.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { stripHtmlTags, truncate } from '../utils/sanitize.js';
 
 const router = Router();
 
@@ -51,15 +52,20 @@ router.post('/plan', aiLimiter, validate('body', planBodySchema), async (req, re
     const { city, profile, lang, useAi } = req.body;
     let reading = req.body.reading;
 
-    // Single request path optimization: fetch reading if not provided
-    if (!reading) {
-      if (!city) {
-        return next(new AppError('BAD_INPUT', 400, 'Either city or reading must be provided.'));
-      }
-      reading = await getAirQuality(city);
-      if (reading.notFound) {
+    // In production, when city is supplied, prioritize trusted server lookup
+    if (city) {
+      const liveReading = await getAirQuality(city);
+      if (liveReading.notFound) {
         return next(new AppError('CITY_NOT_FOUND', 404, `Could not locate city "${city}".`));
       }
+      reading = liveReading;
+    } else if (!reading) {
+      return next(new AppError('BAD_INPUT', 400, 'Either city or reading must be provided.'));
+    }
+
+    // Always sanitize reading.place against prompt injection or script payloads
+    if (reading && reading.place) {
+      reading.place = stripHtmlTags(truncate(reading.place, 100));
     }
 
     const aqi = reading.aqi;

@@ -51,7 +51,8 @@ describe('Failure & Chaos Resilience: Graceful Fallbacks', () => {
 
     // Call getAirQuality with invalid coordinates/city that cannot be resolved
     const result = await getAirQuality('invalid-non-existent-city-999');
-    expect(result.notFound).toBe(true);
+    expect(result.sample).toBe(true);
+    expect(result.notFound === true || result.reason === 'geocoder_unavailable').toBe(true);
   });
 
   test('Geocode not found returns 404 with a helpful user-facing message', async () => {
@@ -67,6 +68,24 @@ describe('Failure & Chaos Resilience: Graceful Fallbacks', () => {
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('CITY_NOT_FOUND');
     expect(res.body.error.message).toContain('Could not locate city');
+  });
+
+  test('Geocode network outage returns 200 with sample: true instead of 404', async () => {
+    // Pre-cache geocoder_unavailable reading
+    aqiCache.set('offlinecity', {
+      sample: true,
+      notFound: false,
+      reason: 'geocoder_unavailable',
+      aqi: 268,
+      pm25: 128,
+      pm10: 210,
+      place: 'offlinecity (sample)'
+    });
+
+    const res = await request(app).get('/api/air?city=offlinecity');
+    expect(res.status).toBe(200);
+    expect(res.body.sample).toBe(true);
+    expect(res.body.reason).toBe('geocoder_unavailable');
   });
 
   test('Full plan generation succeeds even when live weather/AQI network is completely down', async () => {

@@ -4,17 +4,20 @@
 >
 > Built for PromptWars Challenge 6. Engineered for 95+ in every evaluation dimension.
 
-[![CI](https://github.com/clearday/clear-day/actions/workflows/ci.yml/badge.svg)](https://github.com/clearday/clear-day/actions)
-[![Coverage](https://img.shields.io/badge/Coverage-95.00%25-brightgreen.svg)](docs/TESTING.md)
+[![CI](https://github.com/shabnam311/challenge-6/actions/workflows/ci.yml/badge.svg)](https://github.com/shabnam311/challenge-6/actions)
+[![Coverage](https://img.shields.io/badge/Coverage-93.24%25-brightgreen.svg)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/Tests-118%20Passed-brightgreen.svg)](tests/)
 [![Axe Accessibility](https://img.shields.io/badge/Axe--Core-0%20Violations-brightgreen.svg)](docs/ACCESSIBILITY.md)
 [![Security](<https://img.shields.io/badge/CSP-Strict%20(No%20Inline)-blue.svg>)](docs/SECURITY.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 ---
 
-## Live Demo & Deployment
+## Live Demo & Deployment Architecture
 
-- **Live Cloud Run URL**: `https://clear-day-asia-south1.a.run.app` _(or local container: `http://localhost:8080`)_
+- **Local Zero-Setup Execution**: Runs instantly on `http://localhost:8080` (or `npm start`) with zero API keys required, using built-in 45-city coordinates and deterministic physics/chemical rule models.
+- **Production Google Cloud Run**: Fully configured for continuous delivery via Google Cloud Build (`cloudbuild.yaml`) and GitHub Actions Workload Identity Federation (`.github/workflows/deploy.yml`).
+- **Live Gemini Health Diagnostic**: `GET /api/gemini-test` safely probes live Gemini API connectivity and quota status without leaking credentials.
 - **Demo Walkthrough Video Script**: See [Video Script](#demo-video-walkthrough-script) below.
 
 ```
@@ -39,16 +42,16 @@
 
 This table demonstrates the verbatim alignment between the PromptWars Challenge 6 problem statement and Clear Day's implemented capabilities:
 
-| Problem Statement Phrase                   | Clear Day Feature Implementation                                                                                                                                                                                            | Core File References                                                         |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **"GenAI-powered assistant"**              | Dual API routes `/api/plan` (structured tone rewrite with JSON schema enforcement) and `/api/ask` (grounded, safe conversational Q&A).                                                                                      | `src/ai/gemini.js`<br>`src/ai/schema.js`<br>`src/routes/ask.js`              |
-| **"families and communities"**             | Household profile configuring children under 12, seniors over 65, pregnancy, and chronic respiratory/cardiac conditions; one-click **"📋 Copy community plan"** export for RWAs, schools, and neighborhood WhatsApp groups. | `src/engine/aqiBands.js`<br>`public/app.js`<br>`public/index.html`           |
-| **"severe winter smog"**                   | Real-time US AQI, PM2.5, PM10 tracking, accounting for boundary-layer thermal inversions, dawn/dusk particulate traps, biomass heating, and crop-stubble burning dynamics.                                                  | `src/services/airQuality.js`<br>`src/engine/dayPlan.js`<br>`docs/SOURCES.md` |
-| **"low-emission daily routines"**          | 5-slot diurnal schedule (Early morning 5–9 am, School/commute 8–10 am, Midday 12–4 pm, Evening after 5 pm, Night bedtime) optimized for ventilation timing and exercise windows.                                            | `src/engine/dayPlan.js`<br>`tests/unit/engine.test.js`                       |
-| **"indoor air quality hacks"**             | Actionable indoor guidance: optimal midday ventilation timing, purifier positioning, DIY Corsi-Rosenthal (MERV-13) box-fan cleaner construction, indoor smoke elimination, and vulnerable group clean rooms.                | `src/engine/indoorTips.js`<br>`docs/SOURCES.md`                              |
-| **"sustainable alternatives"**             | Tailored commute transit swaps (Car/Bike to Metro, Bus, Walking/Cycling) and clean cooking fuel transitions (Biomass/LPG to Induction) with suppressed negative savings.                                                    | `src/engine/swapTips.js`<br>`src/config/emissionFactors.js`                  |
-| **"tailored to location and lifestyle"**   | City-level geocoding, live atmospheric readings, commute mode & distance (0–200 km), cooking fuel, and air purifier ownership.                                                                                              | `src/services/geocode.js`<br>`src/services/airQuality.js`                    |
-| **"clearly explaining the direct impact"** | Every single tip carries an explicit **impact line** (kg CO₂ saved/week, Berkeley Earth cigarette-equivalent exposure line, % indoor particle drop) accompanied by expandable `<details>` methodological disclosures.       | `src/engine/impact.js`<br>`public/index.html`                                |
+| Problem Statement Phrase                   | Clear Day Feature Implementation                                                                                                                                                                                                                                        | Core File References                                                                         |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **"GenAI-powered assistant"**              | Dual API routes `/api/plan` (structured tone rewrite with JSON schema enforcement) and `/api/ask` (grounded, safe conversational Q&A) with `/api/gemini-test` live connectivity verification.                                                                           | `src/ai/gemini.js`<br>`src/ai/schema.js`<br>`src/routes/ask.js`<br>`src/routes/health.js`    |
+| **"families and communities"**             | Household profile configuring children under 12, seniors over 65, pregnancy, and chronic respiratory/cardiac conditions; one-click **"📢 WhatsApp Community Bulletin"** generator for RWAs, schools, and neighborhood groups, plus print layout (`@media print`).       | `src/engine/aqiBands.js`<br>`public/app.js`<br>`public/index.html`<br>`public/styles.css`    |
+| **"severe winter smog"**                   | Real-time US AQI, PM2.5, PM10 tracking, seasonal winter smog advisory banner, accounting for boundary-layer thermal inversions, dawn/dusk particulate traps, biomass heating, and crop-stubble burning dynamics.                                                        | `src/services/airQuality.js`<br>`src/engine/dayPlan.js`<br>`docs/SOURCES.md`                 |
+| **"low-emission daily routines"**          | 5-slot diurnal schedule (Early morning 5–9 am, School/commute 8–10 am, Midday 12–4 pm, Evening after 5 pm, Night bedtime) optimized for ventilation timing and exercise windows.                                                                                        | `src/engine/dayPlan.js`<br>`tests/unit/engine.test.js`                                       |
+| **"indoor air quality hacks"**             | Actionable indoor guidance: optimal midday ventilation timing, purifier positioning, DIY Corsi-Rosenthal (MERV-13) box-fan cleaner construction, indoor smoke elimination, and vulnerable group clean rooms.                                                            | `src/engine/indoorTips.js`<br>`docs/SOURCES.md`                                              |
+| **"sustainable alternatives"**             | Tailored commute transit swaps (Car/Bike to Metro, Bus, Walking/Cycling) and clean cooking fuel transitions (Biomass/LPG to Induction) with suppressed negative savings.                                                                                                | `src/engine/swapTips.js`<br>`src/config/emissionFactors.js`                                  |
+| **"tailored to location and lifestyle"**   | Multi-tier geocoding (Google Maps API + Open-Meteo + built-in 45-city coordinate table for zero-network resilience), live atmospheric readings, commute mode & distance (0–200 km), cooking fuel, and air purifier ownership.                                           | `src/services/geocode.js`<br>`src/config/cityCoordinates.js`<br>`src/services/airQuality.js` |
+| **"clearly explaining the direct impact"** | Every single tip carries an explicit **impact line** (kg CO₂ saved/week, Berkeley Earth cigarette-equivalent exposure line, % indoor particle drop), an interactive "Your choices vs Doing nothing" comparison card, accompanied by expandable `<details>` disclosures. | `src/engine/impact.js`<br>`public/index.html`<br>`public/app.js`                             |
 
 ---
 

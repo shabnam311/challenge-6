@@ -40,15 +40,33 @@ export function createApp() {
     })
   );
 
-  // Static assets with ETag caching
+  // Static assets with differentiated caching: no-cache for HTML/SW, long-term for versioned assets
   const publicDir = path.join(__dirname, '..', 'public');
   app.use(
     express.static(publicDir, {
       etag: true,
-      maxAge: '1h',
-      index: 'index.html'
+      index: 'index.html',
+      setHeaders: (res, filePath) => {
+        if (
+          filePath.endsWith('.html') ||
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('manifest.webmanifest')
+        ) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+        }
+      }
     })
   );
+
+  // Enforce Cache-Control: no-store on all API endpoints
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    next();
+  });
 
   // Route registration
   app.use(healthRoutes);

@@ -50,6 +50,16 @@ export const AQI_BANDS = [
 
 export const CIGARETTE_EQUIVALENT_FACTOR = 22; // 22 ug/m3 PM2.5 over 24h ~= 1 cigarette (Berkeley Earth)
 
+/**
+ * Standard offline sample telemetry values.
+ * Centralized to avoid duplicate hard-coded numbers across client and server.
+ */
+export const DEFAULT_SAMPLE_AIR = {
+  aqi: 268,
+  pm25: 128,
+  pm10: 210
+};
+
 export const SUPPORTED_LANGUAGES = ['en', 'hi', 'ta'];
 export const DEFAULT_LANGUAGE = 'en';
 

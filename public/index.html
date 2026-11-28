@@ -46,6 +46,14 @@
           that fits your family, fixes for the air indoors, and swaps that cut your own emissions,
           each with the impact explained.
         </p>
+        <div class="smog-alert" id="smogAlert" role="note">
+          <strong id="smogAlertTitle">Winter Smog &amp; Inversion Alert:</strong>
+          <span id="smogAlertDesc"
+            >Cold ground air traps vehicular exhaust and smoke near the surface during dawn and
+            dusk. Midday (12–4 pm) provides the safest outdoor window. Sensitive family members
+            should act 1 band stricter.</span
+          >
+        </div>
       </section>
 
       <div class="layout">
@@ -134,6 +142,7 @@
 
         <main id="main" tabindex="-1">
           <div class="panel" aria-live="polite" aria-busy="false" id="status">
+            <p class="offline-notice" id="offlineNotice" role="status" hidden></p>
             <p id="empty">
               Enter your city and build your plan. Nothing leaves your browser except the city name
               used for the air-quality lookup.
@@ -200,8 +209,38 @@
               </details>
             </section>
 
+            <section class="block panel impact-compare" aria-labelledby="h-impact">
+              <h2 id="h-impact">Your choices vs. Doing nothing</h2>
+              <p class="sub" id="sub-impact">
+                Estimated daily particulate exposure reduction achieved by following your Clear Day
+                plan.
+              </p>
+              <div class="compare-grid">
+                <div class="compare-card baseline">
+                  <h3>Unmitigated Routine</h3>
+                  <p class="stat-highlight">100% Inhaled Smog</p>
+                  <p class="compare-detail">
+                    Normal morning outdoor exercise, commute without respirator mask, windows
+                    unsealed during peak inversion.
+                  </p>
+                </div>
+                <div class="compare-card mitigated">
+                  <h3>With Clear Day Plan</h3>
+                  <p class="stat-highlight" id="exposureReductionStat">~65% Less Exposure</p>
+                  <p class="compare-detail">
+                    Fitted N95/FFP2 on commute, midday airing window, clean sleeping room,
+                    low-emission transit swap.
+                  </p>
+                </div>
+              </div>
+            </section>
+
             <div class="actions-bar">
               <button class="btn" id="shareBtn" type="button">📋 Copy community plan</button>
+              <button class="btn" id="rwaBtn" type="button">
+                📢 Copy WhatsApp community bulletin
+              </button>
+              <button class="btn" id="printBtn" type="button">🖨️ Print family bulletin</button>
               <a
                 class="btn"
                 id="calendarLink"

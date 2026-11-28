@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import { geocodeCity } from '../../src/services/geocode.js';
-import { getAirQuality } from '../../src/services/airQuality.js';
+import { lookupBuiltinCity } from '../../src/config/cityCoordinates.js';
+import { getAirQuality, getSampleAirData } from '../../src/services/airQuality.js';
 import { geocodeCache, aqiCache } from '../../src/services/cache.js';
 import { env } from '../../src/config/env.js';
 import {
@@ -18,20 +19,22 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
   beforeEach(() => {
     geocodeCache.clear();
     aqiCache.clear();
+    env.GOOGLE_MAPS_API_KEY = undefined;
   });
 
   afterEach(() => {
     global.fetch = originalFetch;
+    env.GOOGLE_MAPS_API_KEY = undefined;
     jest.restoreAllMocks();
   });
 
   test('geocodeCity handles null or invalid city string', async () => {
-    expect(await geocodeCity(null)).toBeNull();
-    expect(await geocodeCity('')).toBeNull();
-    expect(await geocodeCity(123)).toBeNull();
+    expect(await geocodeCity(null)).toEqual({ status: 'not_found', location: null });
+    expect(await geocodeCity('')).toEqual({ status: 'not_found', location: null });
+    expect(await geocodeCity(123)).toEqual({ status: 'not_found', location: null });
   });
 
-  test('geocodeCity succeeds with Open-Meteo mock fetch', async () => {
+  test('geocodeCity succeeds with Open-Meteo mock fetch and caches result', async () => {
     global.fetch = jest.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -48,13 +51,14 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     });
 
     const result = await geocodeCity('New Delhi');
-    expect(result).toBeDefined();
-    expect(result.latitude).toBe(28.6139);
-    expect(result.formattedAddress).toBe('New Delhi, Delhi, India');
+    expect(result.status).toBe('ok');
+    expect(result.location.latitude).toBe(28.6139);
+    expect(result.location.formattedAddress).toBe('New Delhi, Delhi, India');
 
     // Second call should come from cache
     const cached = await geocodeCity('New Delhi');
-    expect(cached).toEqual(result);
+    expect(cached.location).toEqual(result.location);
+    expect(cached.source).toBe('cache');
   });
 
   test('geocodeCity succeeds with Google Maps API when key is configured', async () => {
@@ -63,6 +67,7 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     global.fetch = jest.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
+        status: 'OK',
         results: [
           {
             geometry: { location: { lat: 12.9716, lng: 77.5946 } },
@@ -74,22 +79,51 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     });
 
     const result = await geocodeCity('Bengaluru');
-    expect(result).toBeDefined();
-    expect(result.latitude).toBe(12.9716);
-    expect(result.formattedAddress).toBe('Bengaluru, Karnataka, India');
-
-    env.GOOGLE_MAPS_API_KEY = undefined;
+    expect(result.status).toBe('ok');
+    expect(result.location.latitude).toBe(12.9716);
+    expect(result.location.formattedAddress).toBe('Bengaluru, Karnataka, India');
   });
 
-  test('geocodeCity falls back gracefully on network error', async () => {
-    global.fetch = jest.fn().mockRejectedValueOnce(new Error('Network offline'));
-    const result = await geocodeCity('OfflineTown');
-    expect(result).toBeNull();
+  test('geocodeCity resolves via built-in table when network is offline for known smog city', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('Network unreachable'));
+
+    // Kanpur is in BUILTIN_CITY_COORDINATES
+    const result = await geocodeCity('Kanpur');
+    expect(result.status).toBe('ok');
+    expect(result.location.latitude).toBeCloseTo(26.4499);
+    expect(result.location.formattedAddress).toContain('Kanpur');
+    expect(result.source).toBe('builtin_table');
   });
 
-  test('getAirQuality fetches live CAMS air data via mock fetch', async () => {
-    // 1st fetch: geocode
-    // 2nd fetch: air quality
+  test('geocodeCity returns status unavailable when network fails for unlisted city', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('Network down'));
+
+    const result = await geocodeCity('CompletelyUnlistedTownXYZ');
+    expect(result.status).toBe('unavailable');
+    expect(result.location).toBeNull();
+  });
+
+  test('geocodeCity returns status not_found when service returns empty results', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ results: [] })
+    });
+
+    const result = await geocodeCity('ImaginaryPlace999');
+    expect(result.status).toBe('not_found');
+    expect(result.location).toBeNull();
+  });
+
+  test('lookupBuiltinCity finds known cities case-insensitively', () => {
+    const delhi = lookupBuiltinCity('delhi');
+    expect(delhi).toBeDefined();
+    expect(delhi.latitude).toBe(28.6139);
+
+    const unknown = lookupBuiltinCity('atlantis');
+    expect(unknown).toBeNull();
+  });
+
+  test('getAirQuality fetches live CAMS air data via Open-Meteo', async () => {
     global.fetch = jest
       .fn()
       .mockResolvedValueOnce({
@@ -112,8 +146,75 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     const reading = await getAirQuality('Delhi');
     expect(reading.aqi).toBe(215);
     expect(reading.pm25).toBe(98.2);
+    expect(reading.pm10).toBe(172);
     expect(reading.sample).toBe(false);
     expect(reading.source).toBe('open-meteo-cams');
+  });
+
+  test('getAirQuality fetches from Google Air Quality API when GOOGLE_MAPS_API_KEY is configured', async () => {
+    env.GOOGLE_MAPS_API_KEY = 'mock-google-key';
+
+    global.fetch = jest
+      .fn()
+      // 1. Google Maps Geocode
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          status: 'OK',
+          results: [
+            {
+              geometry: { location: { lat: 28.6, lng: 77.2 } },
+              formatted_address: 'Delhi, India'
+            }
+          ]
+        })
+      })
+      // 2. Google Air Quality API
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          indexes: [
+            {
+              code: 'usa_epa',
+              aqi: 240,
+              category: 'Very Unhealthy'
+            }
+          ],
+          pollutants: [
+            { code: 'pm25', concentration: { value: 110.5 } },
+            { code: 'pm10', concentration: { value: 195.2 } }
+          ]
+        })
+      });
+
+    const reading = await getAirQuality('Delhi');
+    expect(reading.aqi).toBe(240);
+    expect(reading.pm25).toBe(110.5);
+    expect(reading.pm10).toBe(195.2);
+    expect(reading.source).toBe('google-air-quality');
+    expect(reading.sample).toBe(false);
+  });
+
+  test('getAirQuality coalesces concurrent requests for the same city', async () => {
+    let callCount = 0;
+    global.fetch = jest.fn().mockImplementation(async () => {
+      callCount++;
+      return {
+        ok: true,
+        json: async () => ({
+          results: [{ latitude: 19.076, longitude: 72.8777, name: 'Mumbai', country: 'India' }],
+          current: { us_aqi: 180, pm2_5: 75, pm10: 120 }
+        })
+      };
+    });
+
+    // Invoke getAirQuality in parallel
+    const [res1, res2] = await Promise.all([getAirQuality('Mumbai'), getAirQuality('Mumbai')]);
+
+    expect(res1.aqi).toBe(180);
+    expect(res2.aqi).toBe(180);
+    // Request coalescing ensures only one network in-flight execution occurred
+    expect(callCount).toBe(2); // 1 geocode + 1 aqi
   });
 
   test('getAirQuality falls back to sample data if air quality HTTP request fails', async () => {
@@ -133,6 +234,35 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     const reading = await getAirQuality('Delhi');
     expect(reading.sample).toBe(true);
     expect(reading.aqi).toBe(268);
+  });
+
+  test('getAirQuality returns geocoder_unavailable sample reading when geocoder is unreachable', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('Total network blackout'));
+
+    const reading = await getAirQuality('UnreachableTown123');
+    expect(reading.sample).toBe(true);
+    expect(reading.notFound).toBe(false);
+    expect(reading.reason).toBe('geocoder_unavailable');
+  });
+
+  test('getAirQuality returns notFound: true when city is genuinely not found', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ results: [] })
+    });
+
+    const reading = await getAirQuality('NonExistentCityXYZ');
+    expect(reading.notFound).toBe(true);
+    expect(reading.sample).toBe(true);
+  });
+
+  test('getSampleAirData returns configured telemetry with sample: true', () => {
+    const sample = getSampleAirData('Jaipur');
+    expect(sample.sample).toBe(true);
+    expect(sample.place).toContain('Jaipur');
+    expect(sample.aqi).toBe(268);
+    expect(sample.pm25).toBe(128);
+    expect(sample.pm10).toBe(210);
   });
 });
 

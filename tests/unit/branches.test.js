@@ -1,4 +1,4 @@
-import { describe, test, expect } from '@jest/globals';
+import { describe, test, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
 import { generateCalendarReminderUrl } from '../../src/services/calendar.js';
@@ -6,9 +6,26 @@ import { logger } from '../../src/utils/logger.js';
 import { getBandIndex, getBandDetails, getEffectiveLevel } from '../../src/engine/aqiBands.js';
 import { generateSwapTips } from '../../src/engine/swapTips.js';
 import { calculateImpactSummary } from '../../src/engine/impact.js';
+import { setGenAIClient } from '../../src/ai/gemini.js';
+import { buildQaPrompt, buildPlanRewritePrompt } from '../../src/ai/prompts.js';
+import { env } from '../../src/config/env.js';
+import { lookupBuiltinCity } from '../../src/config/cityCoordinates.js';
+import { geocodeCity } from '../../src/services/geocode.js';
+import { getAirQuality } from '../../src/services/airQuality.js';
+import { generateIndoorTips } from '../../src/engine/indoorTips.js';
+import { generateDayPlan } from '../../src/engine/dayPlan.js';
 
 describe('Branches & Edge Coverage Booster', () => {
   const app = createApp();
+
+  beforeEach(() => {
+    setGenAIClient(null);
+  });
+
+  afterEach(() => {
+    setGenAIClient(null);
+    jest.restoreAllMocks();
+  });
 
   test('generateCalendarReminderUrl covers default arguments', () => {
     const url1 = generateCalendarReminderUrl();
@@ -42,6 +59,12 @@ describe('Branches & Edge Coverage Booster', () => {
     // Car mode with km=0
     const zeroKmSwaps = generateSwapTips(150, { mode: 'car', km: 0, fuel: 'lpg' });
     expect(zeroKmSwaps.length).toBeGreaterThan(0);
+
+    // Long distance (>5km) suppresses walking
+    const longCarSwaps = generateSwapTips(200, { mode: 'car', km: 20, fuel: 'lpg' });
+    expect(longCarSwaps.some((s) => s.title.includes('Walk') || s.title.includes('Cycle'))).toBe(
+      false
+    );
   });
 
   test('calculateImpactSummary with null and invalid values', () => {
@@ -71,5 +94,194 @@ describe('Branches & Edge Coverage Booster', () => {
     const res = await request(app).get('/api/calendar-link');
     expect(res.status).toBe(200);
     expect(res.body.url).toContain('your');
+  });
+
+  test('GET /api/gemini-test returns skipped status when GEMINI_API_KEY is not set', async () => {
+    setGenAIClient(null);
+    const res = await request(app).get('/api/gemini-test');
+    expect(res.status).toBe(200);
+    expect(res.body.configured).toBe(false);
+    expect(res.body.status).toBe('skipped');
+  });
+
+  test('GET /api/gemini-test returns connected status when client responds', async () => {
+    const mockClient = {
+      models: {
+        generateContent: jest.fn().mockResolvedValue({
+          text: 'OK'
+        })
+      }
+    };
+    setGenAIClient(mockClient);
+
+    const res = await request(app).get('/api/gemini-test');
+    expect(res.status).toBe(200);
+    expect(res.body.configured).toBe(true);
+    expect(res.body.status).toBe('connected');
+  });
+
+  test('GET /api/gemini-test returns error status when client throws', async () => {
+    const mockClient = {
+      models: {
+        generateContent: jest.fn().mockRejectedValue(new Error('Quota exceeded'))
+      }
+    };
+    setGenAIClient(mockClient);
+
+    const res = await request(app).get('/api/gemini-test');
+    expect(res.status).toBe(200);
+    expect(res.body.configured).toBe(true);
+    expect(res.body.status).toBe('error');
+    expect(res.body.message).toContain('Safe fallback active');
+  });
+
+  test('lookupBuiltinCity handles edge inputs', () => {
+    expect(lookupBuiltinCity('')).toBeNull();
+    expect(lookupBuiltinCity(null)).toBeNull();
+    expect(lookupBuiltinCity('   Noida   ')).toBeDefined();
+  });
+
+  test('POST /api/plan sanitizes reading.place and handles XSS input', async () => {
+    const res = await request(app)
+      .post('/api/plan')
+      .send({
+        reading: {
+          aqi: 220,
+          pm25: 110,
+          pm10: 160,
+          place: 'Delhi <script>alert(1)</script>'
+        },
+        profile: { kids: true, mode: 'car', km: 5, fuel: 'lpg', purifier: false },
+        useAi: false
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.reading.place).not.toContain('<script>');
+  });
+
+  test('GET /api/gemini-test returns unexpected_response when client response text is empty', async () => {
+    const mockClient = {
+      models: {
+        generateContent: jest.fn().mockResolvedValue({
+          text: ''
+        })
+      }
+    };
+    setGenAIClient(mockClient);
+
+    const res = await request(app).get('/api/gemini-test');
+    expect(res.status).toBe(200);
+    expect(res.body.configured).toBe(true);
+    expect(res.body.status).toBe('unexpected_response');
+  });
+
+  test('buildQaPrompt and buildPlanRewritePrompt cover all branch permutations', () => {
+    const promptFull = buildQaPrompt({
+      question: 'How to protect newborn?',
+      aqi: 320,
+      pm25: null,
+      city: '',
+      profile: {
+        kids: false,
+        elders: false,
+        preg: false,
+        cond: false,
+        mode: null,
+        km: null,
+        fuel: null,
+        purifier: false
+      }
+    });
+    expect(promptFull).toContain('Unknown');
+    expect(promptFull).toContain('PM2.5: N/A');
+    expect(promptFull).toContain('Children under 12: No');
+
+    const promptDefault = buildQaPrompt({
+      question: 'Test?',
+      aqi: 100
+    });
+    expect(promptDefault).toContain('Target Response Language: en');
+
+    const rewritePrompt = buildPlanRewritePrompt({
+      enginePlan: { day: [], indoor: [], swaps: [] },
+      profile: { kids: true, fuel: 'wood' }
+    });
+    expect(rewritePrompt).toContain('wood');
+  });
+
+  test('generateIndoorTips covers biomass fuel branch and clean room advice', () => {
+    const tips = generateIndoorTips(250, { fuel: 'biomass', purifier: false, kids: true });
+    expect(tips.some((t) => t.title.includes('Switch cooking'))).toBe(true);
+    expect(tips.some((t) => t.title.includes('clean room'))).toBe(true);
+  });
+
+  test('generateDayPlan covers level 2 intermediate commute advice', () => {
+    const plan = generateDayPlan(120, { mode: 'metro' });
+    expect(plan.length).toBe(5);
+  });
+
+  test('geocodeCity handles Google Maps API failure falling back to Open-Meteo', async () => {
+    env.GOOGLE_MAPS_API_KEY = 'mock-key';
+    const originalFetch = global.fetch;
+
+    global.fetch = jest
+      .fn()
+      // Google geocode fails with 500
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      // Open-Meteo geocode succeeds
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          results: [{ latitude: 18.5204, longitude: 73.8567, name: 'Pune', country: 'India' }]
+        })
+      });
+
+    const res = await geocodeCity('PuneFallbackCity');
+    expect(res.status).toBe('ok');
+    expect(res.location.name).toBe('Pune');
+
+    global.fetch = originalFetch;
+    env.GOOGLE_MAPS_API_KEY = undefined;
+  });
+
+  test('getAirQuality falls back from failing Google Air Quality to Open-Meteo CAMS', async () => {
+    env.GOOGLE_MAPS_API_KEY = 'mock-key';
+    const originalFetch = global.fetch;
+
+    global.fetch = jest
+      .fn()
+      // Geocode succeeds
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          status: 'OK',
+          results: [
+            { geometry: { location: { lat: 28.6, lng: 77.2 } }, formatted_address: 'Delhi' }
+          ]
+        })
+      })
+      // Google Air Quality fails
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      // Open-Meteo CAMS succeeds
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          current: { us_aqi: 230, pm2_5: 105, pm10: 170 }
+        })
+      });
+
+    const reading = await getAirQuality('DelhiAirFallbackCity');
+    expect(reading.aqi).toBe(230);
+    expect(reading.source).toBe('open-meteo-cams');
+
+    global.fetch = originalFetch;
+    env.GOOGLE_MAPS_API_KEY = undefined;
+  });
+
+  test('404 catch-all returns structured JSON with REQUEST_ID', async () => {
+    const res = await request(app).get('/api/non-existent-endpoint-xyz');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+    expect(res.body.error.requestId).toBeDefined();
   });
 });

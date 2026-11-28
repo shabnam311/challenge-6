@@ -33,7 +33,7 @@ describe('Security: Hardening & Vulnerability Defenses', () => {
     expect(res.headers['permissions-policy']).toContain('camera=()');
     expect(res.headers['permissions-policy']).toContain('microphone=()');
     expect(res.headers['permissions-policy']).toContain('geolocation=()');
-    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['x-frame-options']).toBe('DENY');
   });
 
   test('verifies public/app.js contains zero innerHTML usages (static grep check)', () => {

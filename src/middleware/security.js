@@ -22,6 +22,7 @@ export function configureSecurityHeaders() {
     },
     crossOriginOpenerPolicy: { policy: 'same-origin' },
     referrerPolicy: { policy: 'no-referrer' },
+    frameguard: { action: 'deny' },
     hsts: {
       maxAge: 31536000,
       includeSubDomains: true,

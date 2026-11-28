@@ -1,0 +1,68 @@
+steps:
+  # 1. Run unit tests and security linting before building image
+  - name: 'node:22-alpine'
+    entrypoint: 'npm'
+    args: ['ci']
+  - name: 'node:22-alpine'
+    entrypoint: 'npm'
+    args: ['run', 'lint']
+  - name: 'node:22-alpine'
+    entrypoint: 'npm'
+    args: ['test']
+    env:
+      - 'NODE_ENV=test'
+      - 'PORT=8080'
+
+  # 2. Build production container using Docker
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      [
+        'build',
+        '-t',
+        'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:$COMMIT_SHA',
+        '-t',
+        'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:latest',
+        '.'
+      ]
+
+  # 3. Push container image to Google Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:$COMMIT_SHA']
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:latest']
+
+  # 4. Deploy to Google Cloud Run with Secret Manager integrations
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      [
+        'run',
+        'deploy',
+        'clear-day',
+        '--image',
+        'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:$COMMIT_SHA',
+        '--region',
+        'asia-south1',
+        '--platform',
+        'managed',
+        '--allow-unauthenticated',
+        '--port',
+        '8080',
+        '--cpu',
+        '1',
+        '--memory',
+        '512Mi',
+        '--min-instances',
+        '0',
+        '--max-instances',
+        '10',
+        '--set-secrets',
+        'GEMINI_API_KEY=clear-day-gemini-key:latest,GOOGLE_MAPS_API_KEY=clear-day-maps-key:latest'
+      ]
+
+images:
+  - 'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:$COMMIT_SHA'
+  - 'asia-south1-docker.pkg.dev/$PROJECT_ID/clear-day-repo/clear-day:latest'
+
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -381,6 +381,22 @@ function renderPlan(planData, p) {
       );
     });
 
+  // Update exposure reduction comparison
+  const reductionStat = $('exposureReductionStat');
+  if (reductionStat) {
+    reductionStat.textContent = p.purifier ? '~75% Less Exposure' : '~65% Less Exposure';
+  }
+
+  // Persist plan in localStorage for full offline availability
+  setStorage(
+    'clear_day_last_plan',
+    JSON.stringify({
+      plan: planData,
+      profile: p,
+      savedAt: Date.now()
+    })
+  );
+
   $('empty').hidden = true;
   $('reading').hidden = false;
   $('plan').hidden = false;
@@ -389,7 +405,7 @@ function renderPlan(planData, p) {
   $('main').focus({ preventScroll: false });
 }
 
-/* ---------- Community Share Feature ---------- */
+/* ---------- Community Share & WhatsApp Bulletin Features ---------- */
 function sharePlan() {
   if (!state.aqi || !state.profile) return;
   const a = state.aqi;
@@ -414,6 +430,40 @@ function sharePlan() {
       const toast = $('shareToast');
       toast.hidden = false;
       toast.textContent = state.translations.copiedToast || 'Plan copied to clipboard!';
+      setTimeout(() => {
+        toast.hidden = true;
+      }, 3500);
+    });
+  }
+}
+
+function shareRwaBulletin() {
+  if (!state.aqi || !state.profile) return;
+  const a = state.aqi;
+  const b = BANDS[bandIndex(a.aqi)];
+  const text = [
+    `📢 *COMMUNITY AIR ADVISORY: ${a.place || state.profile.city}*`,
+    `📅 *Date:* ${new Date().toLocaleDateString()} | *AQI:* ${a.aqi} (${b.name}) | *PM2.5:* ${a.pm25 ? Math.round(a.pm25) : 'N/A'} µg/m³`,
+    ``,
+    `⚠️ *Health Advisory:* ${b.msg}`,
+    ``,
+    `🏫 *School & Child Precautions:*`,
+    `• Keep morning outdoor activities indoors; schedule outdoor recess for midday (12–4 pm).`,
+    `• Anti-Idling: Request drivers turn off engines during school drop-off and pick-up zones.`,
+    ``,
+    `🏘️ *Neighborhood & RWA Actions:*`,
+    `• Zero Open Burning: Report and prevent any garbage, plastic, or dry leaf burning.`,
+    `• Commute Swaps: Coordinate carpools or opt for metro/bus transit.`,
+    `• Clean Indoor Air: Keep windows sealed during morning and evening cold inversions.`,
+    ``,
+    `🔗 *Personalized Family Routine:* https://clearday.app`
+  ].join('\n');
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      const toast = $('shareToast');
+      toast.hidden = false;
+      toast.textContent = 'WhatsApp community bulletin copied!';
       setTimeout(() => {
         toast.hidden = true;
       }, 3500);
@@ -483,6 +533,10 @@ async function handleProfileSubmit(e) {
       throw new Error(`HTTP ${res.status}`);
     }
 
+    // Hide offline notice on successful live fetch
+    const notice = $('offlineNotice');
+    if (notice) notice.hidden = true;
+
     const planData = await res.json();
     state.aqi = planData.reading;
     state.profile = profile;
@@ -490,7 +544,38 @@ async function handleProfileSubmit(e) {
   } catch (err) {
     if (err.name === 'AbortError') return;
 
-    // Resilient fallback: calculate offline plan
+    // Resilient offline fallback: first try saved last plan
+    const cached = getStorage('clear_day_last_plan');
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (parsed?.plan && parsed?.profile) {
+          state.aqi = parsed.plan.reading;
+          state.profile = parsed.profile;
+          const notice = $('offlineNotice');
+          if (notice) {
+            const timeStr = new Date(parsed.savedAt || Date.now()).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit'
+            });
+            notice.textContent = `Offline mode: Displaying last saved plan from ${timeStr}. Reconnect for live telemetry.`;
+            notice.hidden = false;
+          }
+          renderPlan(parsed.plan, parsed.profile);
+          return;
+        }
+      } catch {
+        // Fallback to deterministic sample
+      }
+    }
+
+    // Otherwise render high-smog baseline estimate
+    const notice = $('offlineNotice');
+    if (notice) {
+      notice.textContent =
+        'Offline mode: Network unavailable. Displaying local winter smog baseline estimate.';
+      notice.hidden = false;
+    }
     const sampleReading = {
       aqi: 268,
       pm25: 128,
@@ -595,6 +680,51 @@ function init() {
   $('profile').addEventListener('submit', handleProfileSubmit);
   $('askBtn').addEventListener('click', handleAskQuestion);
   $('shareBtn').addEventListener('click', sharePlan);
+  $('rwaBtn')?.addEventListener('click', shareRwaBulletin);
+  $('printBtn')?.addEventListener('click', () => window.print());
+
+  // Online / Offline connectivity status listeners
+  window.addEventListener('offline', () => {
+    const notice = $('offlineNotice');
+    if (notice) {
+      notice.textContent =
+        'You are offline. Clear Day is using cached data and local rule-based models.';
+      notice.hidden = false;
+    }
+  });
+
+  window.addEventListener('online', () => {
+    const notice = $('offlineNotice');
+    if (notice) {
+      notice.hidden = true;
+    }
+  });
+
+  // Check initial offline status or load previously saved plan
+  if (!navigator.onLine) {
+    const notice = $('offlineNotice');
+    if (notice) {
+      notice.textContent =
+        'You are offline. Showing cached routines and deterministic calculations.';
+      notice.hidden = false;
+    }
+  }
+
+  // Restore saved plan if exists and form is fresh
+  const savedLastPlan = getStorage('clear_day_last_plan');
+  if (savedLastPlan) {
+    try {
+      const parsed = JSON.parse(savedLastPlan);
+      if (parsed?.plan && parsed?.profile) {
+        // Pre-populate city field
+        if (parsed.profile.city && !$('city').value) {
+          $('city').value = parsed.profile.city;
+        }
+      }
+    } catch {
+      // Ignore corrupt storage
+    }
+  }
 
   $('q').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
