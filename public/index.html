@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Plan a cleaner-air day for your family: live air quality, a routine for your household, indoor fixes and low-emission swaps, with the impact of each choice explained."
+    />
+    <meta name="theme-color" content="#1f2a33" />
+    <title>Clear Day – Urban Air Quality Assistant</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body data-band="2">
+    <a class="skip" href="#main">Skip to your plan</a>
+    <div class="wrap">
+      <header class="top" role="banner">
+        <div class="brand" aria-label="Clear Day">Clear Day</div>
+        <div class="tools" role="group" aria-label="Display and language options">
+          <label for="langSelect" class="vh">Choose language</label>
+          <select class="btn" id="langSelect" aria-label="Language">
+            <option value="en">English</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+          </select>
+          <button class="btn" id="textSize" type="button" aria-pressed="false">Larger text</button>
+          <button class="btn" id="contrast" type="button" aria-pressed="false">
+            High contrast
+          </button>
+        </div>
+      </header>
+
+      <section class="hero" aria-labelledby="hero-heading">
+        <h1 id="hero-heading">Breathe easier through smog season.</h1>
+        <p id="hero-desc">
+          Tell us about your household and your commute. You get today’s air quality, a day plan
+          that fits your family, fixes for the air indoors, and swaps that cut your own emissions,
+          each with the impact explained.
+        </p>
+      </section>
+
+      <div class="layout">
+        <form id="profile" class="panel" novalidate aria-label="Your household">
+          <fieldset>
+            <label class="l" for="city">City</label>
+            <div class="row">
+              <input
+                class="field"
+                id="city"
+                name="city"
+                autocomplete="address-level2"
+                placeholder="e.g. Delhi, Lucknow, Coimbatore"
+                maxlength="60"
+                required
+                aria-describedby="cityHint cityErr"
+              />
+            </div>
+            <p class="hint" id="cityHint">We look up live air quality for this city.</p>
+            <p class="err" id="cityErr" role="alert" aria-live="assertive"></p>
+          </fieldset>
+
+          <fieldset>
+            <legend id="householdLegend">Who is at home?</legend>
+            <label class="check"
+              ><input type="checkbox" id="kids" name="kids" />
+              <span id="labelKids">Children under 12</span></label
+            >
+            <label class="check"
+              ><input type="checkbox" id="elders" name="elders" />
+              <span id="labelElders">Adults over 65</span></label
+            >
+            <label class="check"
+              ><input type="checkbox" id="preg" name="preg" />
+              <span id="labelPreg">Someone pregnant</span></label
+            >
+            <label class="check"
+              ><input type="checkbox" id="cond" name="cond" />
+              <span id="labelCond">Asthma, COPD or heart condition</span></label
+            >
+          </fieldset>
+
+          <fieldset>
+            <label class="l" for="mode" id="labelMode">How do you usually commute?</label>
+            <select class="field" id="mode" name="mode">
+              <option value="car">Car</option>
+              <option value="bike">Motorbike or scooter</option>
+              <option value="auto">Auto-rickshaw</option>
+              <option value="bus">Bus</option>
+              <option value="metro">Metro or train</option>
+              <option value="walk">Walk or cycle</option>
+            </select>
+          </fieldset>
+
+          <fieldset>
+            <label class="l" for="km" id="labelKm">One-way distance (km)</label>
+            <input
+              class="field"
+              id="km"
+              name="km"
+              type="number"
+              min="0"
+              max="200"
+              value="10"
+              inputmode="decimal"
+            />
+          </fieldset>
+
+          <fieldset>
+            <label class="l" for="fuel" id="labelFuel">Cooking fuel</label>
+            <select class="field" id="fuel" name="fuel">
+              <option value="lpg">LPG or piped gas</option>
+              <option value="induction">Induction or electric</option>
+              <option value="biomass">Wood, dung or coal</option>
+            </select>
+            <label class="check"
+              ><input type="checkbox" id="purifier" name="purifier" />
+              <span id="labelPurifier">We own an air purifier</span></label
+            >
+          </fieldset>
+
+          <button class="btn primary" id="go" type="submit" style="width: 100%">
+            Build my plan
+          </button>
+        </form>
+
+        <main id="main" tabindex="-1">
+          <div class="panel" aria-live="polite" aria-busy="false" id="status">
+            <p id="empty">
+              Enter your city and build your plan. Nothing leaves your browser except the city name
+              used for the air-quality lookup.
+            </p>
+            <div id="reading" hidden>
+              <h2 id="reading-heading" class="vh">Today’s air quality</h2>
+              <div class="reading">
+                <div class="num"><span id="aqi">–</span><small id="band">US AQI</small></div>
+                <div>
+                  <div class="stats" id="stats"></div>
+                  <div class="scale" aria-hidden="true">
+                    <div class="pin" id="pin" style="left: 0"></div>
+                  </div>
+                  <p class="hint" id="where"></p>
+                  <p class="sample" id="sample" hidden>
+                    Sample data shown because the live service could not be reached.
+                  </p>
+                </div>
+              </div>
+              <p class="verdict" id="verdict"></p>
+            </div>
+          </div>
+
+          <div id="plan" hidden>
+            <section class="block panel" aria-labelledby="h-day">
+              <h2 id="h-day">Your day</h2>
+              <p class="sub" id="sub-day">
+                Winter smog is usually thickest near dawn and after dark. Timing matters as much as
+                masks.
+              </p>
+              <div class="day" id="day"></div>
+            </section>
+
+            <section class="block panel" aria-labelledby="h-in">
+              <h2 id="h-in">Cleaner air at home</h2>
+              <p class="sub" id="sub-in">
+                Most of your hours are indoors, so this is where you gain the most.
+              </p>
+              <ul class="tips" id="indoor"></ul>
+              <details class="disclosure" id="disc-in">
+                <summary>How we calculated indoor impact</summary>
+                <p>
+                  Calculations draw from peer-reviewed filtration studies and ASHRAE guidance. Clean
+                  rooms and HEPA/MERV-13 filters cut indoor PM2.5 by approximately 50% to 80% when
+                  windows remain sealed during peak inversion hours.
+                </p>
+              </details>
+            </section>
+
+            <section class="block panel" aria-labelledby="h-sw">
+              <h2 id="h-sw">Swaps that cut your emissions</h2>
+              <p class="sub" id="sub-sw">
+                Estimates based on your commute and fuel. Real numbers vary with traffic and
+                vehicle.
+              </p>
+              <ul class="tips" id="swaps"></ul>
+              <details class="disclosure" id="disc-sw">
+                <summary>How we calculated emissions savings</summary>
+                <p>
+                  Calculated using UK DEFRA / India GHG Program passenger emission factors: Car
+                  (0.17 kg CO₂/km), Motorbike (0.07), Auto (0.09), Bus (0.08), Metro (0.03), Active
+                  transport (0.00). Assumes 5 working days per week round-trip.
+                </p>
+              </details>
+            </section>
+
+            <div class="actions-bar">
+              <button class="btn" id="shareBtn" type="button">📋 Copy community plan</button>
+              <a
+                class="btn"
+                id="calendarLink"
+                target="_blank"
+                rel="noopener noreferrer"
+                href="https://calendar.google.com"
+                >📅 Add 7am reminder to Google Calendar</a
+              >
+              <span class="toast" id="shareToast" role="status" aria-live="polite" hidden></span>
+            </div>
+
+            <section class="block panel ask" aria-labelledby="h-ask">
+              <h2 id="h-ask">Ask a question</h2>
+              <label class="hint" for="q" id="hint-q"
+                >For example: “Can my 6-year-old play outside today?”</label
+              >
+              <div class="row">
+                <input
+                  class="field"
+                  id="q"
+                  maxlength="300"
+                  autocomplete="off"
+                  placeholder="Ask about masks, exercise, purifiers, or smog symptoms…"
+                />
+                <button class="btn primary" id="askBtn" type="button">Ask</button>
+              </div>
+              <div class="answer" id="ans" role="status" aria-live="polite" hidden></div>
+            </section>
+
+            <p class="disclaimer" id="disclaimer-text">
+              General guidance, not medical advice. If you or a family member have breathing
+              trouble, chest pain or dizziness, contact a doctor. Air quality data: Open-Meteo
+              (CAMS) / Google Air Quality.
+            </p>
+          </div>
+        </main>
+      </div>
+
+      <footer role="contentinfo">
+        <span id="footer-text"
+          >Clear Day · Urban Air Quality Assistant · Built with Google Gemini &amp; Google
+          Cloud</span
+        >
+        <span id="offline-status" aria-live="polite"></span>
+      </footer>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+node_modules/
+.git
+.github
+coverage/
+tests/
+docs/
+*.md
+.env*
+.DS_Store
