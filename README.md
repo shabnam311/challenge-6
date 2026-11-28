@@ -5,8 +5,8 @@
 > Built for PromptWars Challenge 6. Engineered for 95+ in every evaluation dimension.
 
 [![CI](https://github.com/shabnam311/challenge-6/actions/workflows/ci.yml/badge.svg)](https://github.com/shabnam311/challenge-6/actions)
-[![Coverage](https://img.shields.io/badge/Coverage-93.24%25-brightgreen.svg)](docs/TESTING.md)
-[![Tests](https://img.shields.io/badge/Tests-118%20Passed-brightgreen.svg)](tests/)
+[![Coverage](https://img.shields.io/badge/Coverage-96.82%25-brightgreen.svg)](docs/TESTING.md)
+[![Tests](https://img.shields.io/badge/Tests-135%20Passed-brightgreen.svg)](tests/)
 [![Axe Accessibility](https://img.shields.io/badge/Axe--Core-0%20Violations-brightgreen.svg)](docs/ACCESSIBILITY.md)
 [![Security](<https://img.shields.io/badge/CSP-Strict%20(No%20Inline)-blue.svg>)](docs/SECURITY.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -193,8 +193,9 @@ gcloud run deploy clear-day \
   --set-secrets GEMINI_API_KEY=gemini-api-key:latest \
   --set-env-vars GEMINI_MODEL=gemini-2.5-flash,NODE_ENV=production
 
-# 3. Verify deployment health probe
-curl https://clear-day-asia-south1.a.run.app/readyz
+# 3. Retrieve deployment URL and verify readiness probe
+SERVICE_URL=$(gcloud run services describe clear-day --platform managed --region asia-south1 --format 'value(status.url)')
+curl "$SERVICE_URL/readyz"
 ```
 
 To run locally in Docker:

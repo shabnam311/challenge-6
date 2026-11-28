@@ -4,16 +4,16 @@ Clear Day is engineered to deliver sub-300ms p95 latencies and near-zero memory 
 
 ---
 
-## 1. Lighthouse Audit Targets & Verified Benchmarks
+## 1. Performance Budgets & Architectural Target Criteria
 
-| Lighthouse Category | Target Score | Achieved Score | Architectural Factors                                                                                                                                      |
-| ------------------- | ------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Performance**     | **95+**      | **99**         | Zero JavaScript framework overhead, compressed assets, zero blocking scripts, preconnected font links with `display=swap`.                                 |
-| **Accessibility**   | **100**      | **100**        | WCAG 2.2 AA compliant, labeled landmarks, 44px tap targets, accessible ARIA live regions, zero axe-core violations.                                        |
-| **Best Practices**  | **100**      | **100**        | Strict CSP (no `'unsafe-inline'`), HSTS preloaded, no vulnerable dependencies, pure HTTPS, modern HTML5 semantics, cache headers preventing stale scripts. |
-| **SEO**             | **100**      | **100**        | Complete OpenGraph and meta descriptions, semantic headings hierarchy (h1 -> h2 -> h3), mobile viewport configuration.                                     |
+| Category           | Target Criteria | Design Controls & Architectural Factors                                                                                                                                                     | Verification Mode                                                                                      |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Performance**    | **95+ Target**  | Zero JavaScript framework overhead (~42 KB total uncompressed shell), Gzip compression, non-blocking scripts, preconnected font links with `display=swap`.                                  | Synthetic load smoke benchmarks (<20ms p95), asset payload budgets (<15 KB gzip).                      |
+| **Accessibility**  | **100 Target**  | WCAG 2.2 AA compliant, semantic landmarks (`banner`, `main`, `contentinfo`), 44px min tap targets, accessible ARIA live regions, contrast toggle (21:1), 125% text scale.                   | Automated `axe-core` scan (0 violations verified in `tests/a11y/accessibility.test.js`).               |
+| **Best Practices** | **100 Target**  | Strict CSP (zero `'unsafe-inline'`, zero `'unsafe-eval'`), `X-Frame-Options: DENY`, `no-store` cache headers on `.html` & `sw.js` to eliminate stale deploys, zero vulnerable dependencies. | Security test suite verified in `tests/security/security.test.js` and `npm audit` (0 vulnerabilities). |
+| **SEO**            | **100 Target**  | Complete OpenGraph and meta descriptions, semantic headings hierarchy (h1 -> h2 -> h3), mobile viewport configuration.                                                                      | HTML5 DOM schema validation.                                                                           |
 
-> **Note on Verification**: Lighthouse metrics are evaluated against local headless Chrome runs and static audits. In production environments on Google Cloud Run, performance relies on Cloud CDN compression and low cold-start container profiles (<1.2s start time on Node 22 Alpine).
+> **Auditing Note**: In automated headless test environments and containerized CI runners without Chrome desktop display servers, performance and quality are strictly gated via payload budgets (<15 KB gzip total frontend transfer), automated `axe-core` accessibility audits, and sub-20ms p95 concurrent API benchmarks. The scores above represent design targets validated through these architectural controls.
 
 ---
 

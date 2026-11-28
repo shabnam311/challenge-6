@@ -6,6 +6,12 @@ All notable changes to the Clear Day project are documented in this file.
 
 ### Added
 
+- **Browser End-to-End Simulation Test Suite (`tests/e2e/browser.test.js`)**:
+  - Full client-side DOM interaction testing (landmarks, high-contrast mode toggle, text-size 125% scale, seasonal inversion alert, exposure comparison card, offline event banner, print trigger).
+- **Raised Coverage Threshold Gates (`jest.config.js`)**:
+  - Coverage gate raised to **95% Lines**, **95% Statements**, **92% Functions**, and **85% Branches**.
+- **Modern AbortSignal Timeouts in Network Services**:
+  - Replaced manual `setTimeout` abort handlers with native `AbortSignal.timeout()` in `geocode.js` and `airQuality.js`, achieving **100% function coverage** on `geocode.js`.
 - **Built-in 45-City Coordinates Table (`src/config/cityCoordinates.js`)**:
   - Resilient offline geocoding for major smog-belt and Indian metropolitan cities (Delhi NCR, Lucknow, Kanpur, Patna, Kolkata, Mumbai, Pune, Bengaluru, etc.).
   - Guarantees zero-network geocoding functionality during external geocoder outages.

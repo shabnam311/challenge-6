@@ -84,6 +84,71 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     expect(result.location.formattedAddress).toBe('Bengaluru, Karnataka, India');
   });
 
+  test('geocodeCity handles Google Maps ZERO_RESULTS with built-in table fallback', async () => {
+    env.GOOGLE_MAPS_API_KEY = 'mock-key';
+
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ status: 'ZERO_RESULTS', results: [] })
+    });
+
+    // Lucknow is in built-in table
+    const result = await geocodeCity('Lucknow');
+    expect(result.status).toBe('ok');
+    expect(result.source).toBe('builtin_table');
+    expect(result.location.name).toBe('Lucknow');
+  });
+
+  test('geocodeCity handles Google Maps ZERO_RESULTS for completely unknown city', async () => {
+    env.GOOGLE_MAPS_API_KEY = 'mock-key';
+
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ status: 'ZERO_RESULTS', results: [] })
+    });
+
+    const result = await geocodeCity('NonExistentFantasyTown123');
+    expect(result.status).toBe('not_found');
+    expect(result.location).toBeNull();
+  });
+
+  test('geocodeCity handles Open-Meteo empty results with built-in table fallback', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ results: [] })
+    });
+
+    // Agra is in built-in table
+    const result = await geocodeCity('Agra');
+    expect(result.status).toBe('ok');
+    expect(result.source).toBe('builtin_table');
+    expect(result.location.name).toBe('Agra');
+  });
+
+  test('geocodeCity handles Open-Meteo HTTP 500 error falling back to built-in table', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 500
+    });
+
+    // Patna is in built-in table
+    const result = await geocodeCity('Patna');
+    expect(result.status).toBe('ok');
+    expect(result.source).toBe('builtin_table');
+    expect(result.location.name).toBe('Patna');
+  });
+
+  test('geocodeCity handles Open-Meteo HTTP 500 error for unlisted city returning unavailable', async () => {
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 500
+    });
+
+    const result = await geocodeCity('UnlistedTown404Error');
+    expect(result.status).toBe('unavailable');
+    expect(result.location).toBeNull();
+  });
+
   test('geocodeCity resolves via built-in table when network is offline for known smog city', async () => {
     global.fetch = jest.fn().mockRejectedValue(new Error('Network unreachable'));
 
@@ -193,6 +258,16 @@ describe('Services: Geocoding & AirQuality with Mock Network', () => {
     expect(reading.pm10).toBe(195.2);
     expect(reading.source).toBe('google-air-quality');
     expect(reading.sample).toBe(false);
+  });
+
+  test('getAirQuality handles null and empty string input', async () => {
+    const resEmpty = await getAirQuality('');
+    expect(resEmpty.notFound).toBe(true);
+    expect(resEmpty.reason).toBe('empty_input');
+
+    const resNull = await getAirQuality(null);
+    expect(resNull.notFound).toBe(true);
+    expect(resNull.reason).toBe('empty_input');
   });
 
   test('getAirQuality coalesces concurrent requests for the same city', async () => {

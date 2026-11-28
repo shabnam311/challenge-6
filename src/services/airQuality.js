@@ -40,13 +40,11 @@ async function fetchGoogleAirQuality(location) {
 
   try {
     const url = `https://airquality.googleapis.com/v1/currentConditions:lookup?key=${env.GOOGLE_MAPS_API_KEY}`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUTS.FETCH_MS);
 
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
+      signal: AbortSignal.timeout(TIMEOUTS.FETCH_MS),
       body: JSON.stringify({
         location: {
           latitude: location.latitude,
@@ -55,7 +53,6 @@ async function fetchGoogleAirQuality(location) {
         extraComputations: ['POLLUTANT_CONCENTRATION', 'LOCAL_AQI']
       })
     });
-    clearTimeout(timeoutId);
 
     if (!res.ok) {
       throw new Error(`Google Air Quality API HTTP ${res.status}`);
@@ -160,11 +157,8 @@ export async function getAirQuality(cityName) {
     // 3. Option B: Open-Meteo CAMS Air Quality API
     try {
       const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${location.latitude}&longitude=${location.longitude}&current=us_aqi,pm2_5,pm10`;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), TIMEOUTS.FETCH_MS);
 
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timeoutId);
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUTS.FETCH_MS) });
 
       if (!res.ok) {
         throw new Error(`Open-Meteo AQ HTTP ${res.status}`);

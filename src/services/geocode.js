@@ -33,11 +33,8 @@ export async function geocodeCity(cityName) {
       const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
         cityName
       )}&key=${env.GOOGLE_MAPS_API_KEY}`;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), TIMEOUTS.FETCH_MS);
 
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timeoutId);
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUTS.FETCH_MS) });
 
       if (res.ok) {
         const data = await res.json();
@@ -75,11 +72,8 @@ export async function geocodeCity(cityName) {
     const url = `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(
       cityName
     )}`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUTS.FETCH_MS);
 
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUTS.FETCH_MS) });
 
     if (!res.ok) {
       openMeteoReachable = false;
