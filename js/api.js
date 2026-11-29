@@ -58,46 +58,66 @@ async function askClientGemini({ question, aqi, pm25, city, profile }) {
   return text ? text.trim().slice(0, 2000) : null;
 }
 
+const LOCAL_QA_TOPICS = [
+  {
+    regex: /(preg|expecting|maternity|unborn)/,
+    answer: (aqi, lvl) =>
+      lvl >= 2
+        ? `Fine PM2.5 crosses into maternal circulation. With AQI ${aqi}, stay indoors in a filtered room and wear a fitted N95 respirator if leaving home.`
+        : `AQI ${aqi} is manageable, but avoid heavy traffic corridors during peak inversion hours.`
+  },
+  {
+    regex: /(asthma|copd|bronchitis|heart|breath|wheez)/,
+    answer: (aqi, lvl) =>
+      lvl >= 2
+        ? `With high smog (AQI ${aqi}), keep reliever inhalers accessible, run indoor filtration continuously, and strictly avoid morning outdoor exertion.`
+        : 'Keep standard medications on hand and monitor symptoms closely.'
+  },
+  {
+    regex: /(child|kid|school|play|baby)/,
+    answer: (aqi, lvl) =>
+      lvl >= 2
+        ? `With AQI ${aqi}, keep outdoor play short or move it indoors. If your child goes out, choose midday and a well-fitted N95 or FFP2 mask made for small faces.`
+        : `AQI ${aqi} is fine for most children. Watch for coughing or wheezing and ease off if it starts.`
+  },
+  {
+    regex: /(mask|n95|ffp2|kn95|cloth)/,
+    answer: () =>
+      'For smog, a well-fitted N95, FFP2 or KN95 mask filters most fine particles. Cloth and surgical masks do little. Check for gaps around the nose and cheeks.'
+  },
+  {
+    regex: /(purifier|filter|hepa|box-fan)/,
+    answer: () =>
+      'Pick a purifier with a HEPA filter or build a low-cost DIY box-fan cleaner. Run it in the bedroom with doors closed and replace filters on schedule.'
+  },
+  {
+    regex: /(exercise|run|walk|jog|gym|cycling)/,
+    answer: (aqi, lvl) =>
+      lvl >= 2
+        ? `AQI is ${aqi}. Move your workout indoors today. If you must go out, choose midday (12–4 pm) and keep it light.`
+        : `AQI is ${aqi}. Outdoor exercise is reasonable. Choose quieter residential streets.`
+  },
+  {
+    regex: /(commute|traffic|metro|bus|car)/,
+    answer: () =>
+      'Switching to electric metro or train avoids trapped road-level particulate plumes and cuts weekly transport emissions significantly.'
+  }
+];
+
 /**
  * Rule-based offline Q&A engine with zero external dependencies.
  */
 function askLocal({ question, aqi, place }) {
   const s = question.toLowerCase();
   const lvl = bandIndex(aqi);
-  let answer = `Current AQI in ${place} is ${aqi} (${BANDS[lvl].name}).`;
 
-  if (/(preg|expecting|maternity|unborn)/.test(s)) {
-    answer =
-      lvl >= 2
-        ? `Fine PM2.5 crosses into maternal circulation. With AQI ${aqi}, stay indoors in a filtered room and wear a fitted N95 respirator if leaving home.`
-        : `AQI ${aqi} is manageable, but avoid heavy traffic corridors during peak inversion hours.`;
-  } else if (/(asthma|copd|bronchitis|heart|breath|wheez)/.test(s)) {
-    answer =
-      lvl >= 2
-        ? `With high smog (AQI ${aqi}), keep reliever inhalers accessible, run indoor filtration continuously, and strictly avoid morning outdoor exertion.`
-        : 'Keep standard medications on hand and monitor symptoms closely.';
-  } else if (/(child|kid|school|play|baby)/.test(s)) {
-    answer =
-      lvl >= 2
-        ? `With AQI ${aqi}, keep outdoor play short or move it indoors. If your child goes out, choose midday and a well-fitted N95 or FFP2 mask made for small faces.`
-        : `AQI ${aqi} is fine for most children. Watch for coughing or wheezing and ease off if it starts.`;
-  } else if (/(mask|n95|ffp2|kn95|cloth)/.test(s)) {
-    answer =
-      'For smog, a well-fitted N95, FFP2 or KN95 mask filters most fine particles. Cloth and surgical masks do little. Check for gaps around the nose and cheeks.';
-  } else if (/(purifier|filter|hepa|box-fan)/.test(s)) {
-    answer =
-      'Pick a purifier with a HEPA filter or build a low-cost DIY box-fan cleaner. Run it in the bedroom with doors closed and replace filters on schedule.';
-  } else if (/(exercise|run|walk|jog|gym|cycling)/.test(s)) {
-    answer =
-      lvl >= 2
-        ? `AQI is ${aqi}. Move your workout indoors today. If you must go out, choose midday (12–4 pm) and keep it light.`
-        : `AQI is ${aqi}. Outdoor exercise is reasonable. Choose quieter residential streets.`;
-  } else if (/(commute|traffic|metro|bus|car)/.test(s)) {
-    answer =
-      'Switching to electric metro or train avoids trapped road-level particulate plumes and cuts weekly transport emissions significantly.';
+  for (const topic of LOCAL_QA_TOPICS) {
+    if (topic.regex.test(s)) {
+      return `${topic.answer(aqi, lvl)} This is general guidance, not medical advice.`;
+    }
   }
 
-  return `${answer} This is general guidance, not medical advice.`;
+  return `Current AQI in ${place} is ${aqi} (${BANDS[lvl].name}). This is general guidance, not medical advice.`;
 }
 
 /**
@@ -142,10 +162,7 @@ export async function fetchPlanApi({ profile, lang, signal }) {
   return await res.json();
 }
 
-/**
- * Direct client-side air lookup via Open-Meteo for static hosting fallbacks.
- */
-export async function fetchAirOpenMeteo(cityName) {
+async function fetchClientCoordinates(cityName) {
   const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(
     cityName
   )}`;
@@ -153,18 +170,26 @@ export async function fetchAirOpenMeteo(cityName) {
   if (!geoRes.ok) return null;
 
   const geoData = await geoRes.json();
-  if (!geoData.results || geoData.results.length === 0) return null;
+  return geoData.results?.[0] || null;
+}
 
-  const first = geoData.results[0];
+/**
+ * Direct client-side air lookup via Open-Meteo for static hosting fallbacks.
+ */
+export async function fetchAirOpenMeteo(cityName) {
+  const first = await fetchClientCoordinates(cityName);
+  if (!first) return null;
+
   const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${first.latitude}&longitude=${first.longitude}&current=us_aqi,pm2_5,pm10`;
   const aqRes = await fetch(aqUrl);
   if (!aqRes.ok) return null;
 
   const aqData = await aqRes.json();
+  const cur = aqData.current || {};
   return {
-    aqi: Math.round(aqData.current?.us_aqi || DEFAULT_AIR.aqi),
-    pm25: aqData.current?.pm2_5 ? Math.round(aqData.current.pm2_5 * 10) / 10 : DEFAULT_AIR.pm25,
-    pm10: aqData.current?.pm10 ? Math.round(aqData.current.pm10 * 10) / 10 : DEFAULT_AIR.pm10,
+    aqi: Math.round(cur.us_aqi || DEFAULT_AIR.aqi),
+    pm25: cur.pm2_5 != null ? Math.round(cur.pm2_5 * 10) / 10 : DEFAULT_AIR.pm25,
+    pm10: cur.pm10 != null ? Math.round(cur.pm10 * 10) / 10 : DEFAULT_AIR.pm10,
     place: [first.name, first.admin1, first.country].filter(Boolean).join(', '),
     sample: false,
     source: 'open-meteo-client'

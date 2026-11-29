@@ -1,7 +1,18 @@
+/**
+ * Render Engine for Clear Day Client Application.
+ * Zero innerHTML, accessible DOM nodes, and strict CSP compliance.
+ */
+
 import { byId, make, clearChildren } from './dom.js';
 import { bandIndex, clamp, isSensitive, setStorage } from './state.js';
 import { BANDS, CO2_FACTORS, MODE_NAMES } from './constants.js';
 
+/**
+ * Format rule-of-thumb cigarette exposure equivalence statement.
+ *
+ * @param {number|null} pm25 - Fine particulate concentration
+ * @returns {string} Formatted exposure statement
+ */
 export function localExposureLine(pm25) {
   if (pm25 == null) return '';
   const count = Number(pm25) / 22;
@@ -9,16 +20,31 @@ export function localExposureLine(pm25) {
   return `Breathing today’s fine-particle level all day is roughly like smoking ${count.toFixed(1)} ${plural} (rule-of-thumb estimate)`;
 }
 
+/**
+ * Generate school and commute guidance based on AQI severity level.
+ *
+ * @param {number} lvl - AQI band severity level
+ * @returns {string} Commute advice string
+ */
+function getCommuteSlotAdvice(lvl) {
+  if (lvl >= 3) {
+    return 'Send children in a well-fitted N95 or FFP2 mask for the walk or ride. Ordinary cloth and surgical masks filter little of the fine particles.';
+  }
+  if (lvl === 2) {
+    return 'Keep outdoor time short and choose back roads over main roads.';
+  }
+  return 'Normal routine.';
+}
+
+/**
+ * Build 5 time-slotted day plan recommendations.
+ *
+ * @param {number} aqi - US AQI numeric value
+ * @param {Object} [p] - Household profile
+ * @returns {Array<{title: string, time: string, text: string}>}
+ */
 export function localDayPlan(aqi, p) {
   const lvl = clamp(bandIndex(aqi) + (isSensitive(p) ? 1 : 0), 0, 5);
-
-  let schoolCommuteText = 'Normal routine.';
-  if (lvl >= 3) {
-    schoolCommuteText =
-      'Send children in a well-fitted N95 or FFP2 mask for the walk or ride. Ordinary cloth and surgical masks filter little of the fine particles.';
-  } else if (lvl === 2) {
-    schoolCommuteText = 'Keep outdoor time short and choose back roads over main roads.';
-  }
 
   return [
     {
@@ -32,7 +58,7 @@ export function localDayPlan(aqi, p) {
     {
       title: 'School and commute',
       time: '8–10 am',
-      text: schoolCommuteText
+      text: getCommuteSlotAdvice(lvl)
     },
     {
       title: 'Midday',
@@ -60,7 +86,14 @@ export function localDayPlan(aqi, p) {
   ];
 }
 
-export function localIndoorTips(aqi, p) {
+/**
+ * Build indoor air cleaner and source control tips.
+ *
+ * @param {number} _aqi - US AQI numeric value
+ * @param {Object} [p] - Household profile
+ * @returns {Array<{title: string, why: string, impact: string}>}
+ */
+export function localIndoorTips(_aqi, p) {
   const tips = [
     {
       title: 'Close windows during peak smog, ventilate at the cleanest hour',
@@ -117,6 +150,16 @@ export function localIndoorTips(aqi, p) {
   return tips;
 }
 
+/**
+ * Build commute mode substitution tips.
+ *
+ * @param {number} km
+ * @param {number} totalWeeklyKm
+ * @param {string} currentMode
+ * @param {number} currentFactor
+ * @param {string} currentLabel
+ * @returns {Array<Object>}
+ */
 function buildCommuteSwapTips(km, totalWeeklyKm, currentMode, currentFactor, currentLabel) {
   const tips = [];
   const alternatives = [
@@ -140,15 +183,15 @@ function buildCommuteSwapTips(km, totalWeeklyKm, currentMode, currentFactor, cur
   return tips;
 }
 
-export function localSwapTips(aqi, p) {
-  const km = Math.max(0, Number(p?.km) || 0);
-  const totalWeeklyKm = km * 2 * 5;
-  const currentMode = p?.mode || 'car';
-  const currentFactor = CO2_FACTORS[currentMode] || 0;
-  const currentLabel = MODE_NAMES[currentMode] || currentMode;
-
-  const tips = buildCommuteSwapTips(km, totalWeeklyKm, currentMode, currentFactor, currentLabel);
-
+/**
+ * Build behavioral and fuel swap tips.
+ *
+ * @param {string} currentMode
+ * @param {string|undefined} fuel
+ * @returns {Array<Object>}
+ */
+function buildNonCommuteSwaps(currentMode, fuel) {
+  const tips = [];
   if (currentMode === 'car' || currentMode === 'bike') {
     tips.push({
       title: 'Share rides and combine errands',
@@ -170,7 +213,7 @@ export function localSwapTips(aqi, p) {
     }
   );
 
-  if (p?.fuel === 'lpg') {
+  if (fuel === 'lpg') {
     tips.push({
       title: 'Try induction for one meal a day',
       why: 'Cooking on an induction hob adds no combustion gases in your kitchen.',
@@ -178,10 +221,41 @@ export function localSwapTips(aqi, p) {
         'Cuts kitchen nitrogen dioxide and is cheaper to run where electricity is clean or subsidised.'
     });
   }
-
   return tips;
 }
 
+/**
+ * Generate emission reduction swaps with calculated savings.
+ *
+ * @param {number} _aqi - US AQI numeric value
+ * @param {Object} [p] - Household profile
+ * @returns {Array<Object>}
+ */
+export function localSwapTips(_aqi, p) {
+  const km = Math.max(0, Number(p?.km) || 0);
+  const totalWeeklyKm = km * 2 * 5;
+  const currentMode = p?.mode || 'car';
+  const currentFactor = CO2_FACTORS[currentMode] || 0;
+  const currentLabel = MODE_NAMES[currentMode] || currentMode;
+
+  const commuteTips = buildCommuteSwapTips(
+    km,
+    totalWeeklyKm,
+    currentMode,
+    currentFactor,
+    currentLabel
+  );
+  const otherTips = buildNonCommuteSwaps(currentMode, p?.fuel);
+
+  return [...commuteTips, ...otherTips];
+}
+
+/**
+ * Render structured list of tips into a target container without innerHTML.
+ *
+ * @param {HTMLElement} listEl
+ * @param {Array<Object>} items
+ */
 export function renderTipsList(listEl, items) {
   clearChildren(listEl);
   for (const x of items) {
@@ -194,6 +268,13 @@ export function renderTipsList(listEl, items) {
   }
 }
 
+/**
+ * Render header telemetry and dial gauge.
+ *
+ * @param {Object} reading
+ * @param {Object} p
+ * @param {Object} band
+ */
 function renderReadingHeader(reading, p, band) {
   const aqiVal = reading.aqi;
   const bIdx = bandIndex(aqiVal);
@@ -217,6 +298,12 @@ function renderReadingHeader(reading, p, band) {
   stats.append(s1, s2);
 }
 
+/**
+ * Render daily time slot cards.
+ *
+ * @param {HTMLElement} dayContainer
+ * @param {Array<Object>} daySlots
+ */
 function renderDaySlots(dayContainer, daySlots) {
   clearChildren(dayContainer);
   for (const slot of daySlots) {
@@ -229,24 +316,13 @@ function renderDaySlots(dayContainer, daySlots) {
   }
 }
 
-export function renderPlan(planData, p) {
-  const reading = planData.reading;
-  const aqiVal = reading.aqi;
-  const bIdx = bandIndex(aqiVal);
-  const band = BANDS[bIdx];
-
-  renderReadingHeader(reading, p, band);
-
-  const sensitiveNotice = isSensitive(p)
-    ? ' Your household includes sensitive members, so we use stricter advice.'
-    : '';
-  byId('verdict').textContent =
-    planData.band?.verdict || `${band.msg}${sensitiveNotice} ${localExposureLine(reading.pm25)}`;
-
-  renderDaySlots(byId('day'), planData.day || localDayPlan(aqiVal, p));
-  renderTipsList(byId('indoor'), planData.indoor || localIndoorTips(aqiVal, p));
-  renderTipsList(byId('swaps'), planData.swaps || localSwapTips(aqiVal, p));
-
+/**
+ * Update auxiliary controls (calendar button, reduction stat card, localStorage).
+ *
+ * @param {Object} planData
+ * @param {Object} p
+ */
+function updateAuxiliaryControls(planData, p) {
   const calLink = byId('calendarLink');
   if (calLink) {
     calLink.setAttribute(
@@ -266,6 +342,33 @@ export function renderPlan(planData, p) {
     'clear_day_last_plan',
     JSON.stringify({ plan: planData, profile: p, savedAt: Date.now() })
   );
+}
+
+/**
+ * Render complete personalized plan into UI.
+ *
+ * @param {Object} planData
+ * @param {Object} p
+ */
+export function renderPlan(planData, p) {
+  const reading = planData.reading;
+  const aqiVal = reading.aqi;
+  const bIdx = bandIndex(aqiVal);
+  const band = BANDS[bIdx];
+
+  renderReadingHeader(reading, p, band);
+
+  const sensitiveNotice = isSensitive(p)
+    ? ' Your household includes sensitive members, so we use stricter advice.'
+    : '';
+  byId('verdict').textContent =
+    planData.band?.verdict || `${band.msg}${sensitiveNotice} ${localExposureLine(reading.pm25)}`;
+
+  renderDaySlots(byId('day'), planData.day || localDayPlan(aqiVal, p));
+  renderTipsList(byId('indoor'), planData.indoor || localIndoorTips(aqiVal, p));
+  renderTipsList(byId('swaps'), planData.swaps || localSwapTips(aqiVal, p));
+
+  updateAuxiliaryControls(planData, p);
 
   byId('empty').hidden = true;
   byId('reading').hidden = false;
