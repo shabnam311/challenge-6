@@ -34,6 +34,11 @@ describe('Security: Hardening & Vulnerability Defenses', () => {
     expect(res.headers['permissions-policy']).toContain('microphone=()');
     expect(res.headers['permissions-policy']).toContain('geolocation=()');
     expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['content-security-policy']).toContain('connect-src');
+    expect(res.headers['content-security-policy']).toContain(
+      'https://generativelanguage.googleapis.com'
+    );
+    expect(res.headers['content-security-policy']).toContain('https://*.open-meteo.com');
   });
 
   test('verifies public/app.js contains zero innerHTML usages (static grep check)', () => {

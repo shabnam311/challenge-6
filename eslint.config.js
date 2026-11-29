@@ -29,10 +29,10 @@ export default [
   {
     files: ['src/**/*.js', 'public/**/*.js'],
     rules: {
-      complexity: ['warn', 12],
-      'max-lines-per-function': ['warn', { max: 70, skipBlankLines: true, skipComments: true }],
-      'max-depth': ['warn', 4],
-      'max-params': ['warn', 5]
+      complexity: ['error', 10],
+      'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
+      'max-depth': ['error', 4],
+      'max-params': ['error', 5]
     }
   },
   {

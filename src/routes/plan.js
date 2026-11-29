@@ -43,6 +43,50 @@ router.get('/air', validate('query', cityQuerySchema), async (req, res, next) =>
   }
 });
 
+async function resolvePlanReading(city, suppliedReading) {
+  if (city) {
+    const liveReading = await getAirQuality(city);
+    if (liveReading.notFound) {
+      throw new AppError('CITY_NOT_FOUND', 404, `Could not locate city "${city}".`);
+    }
+    return liveReading;
+  }
+  if (!suppliedReading) {
+    throw new AppError('BAD_INPUT', 400, 'Either city or reading must be provided.');
+  }
+  return suppliedReading;
+}
+
+function buildDeterministicPlan(reading, profile, lang) {
+  if (reading && reading.place) {
+    reading.place = stripHtmlTags(truncate(reading.place, 100));
+  }
+
+  const aqi = reading.aqi;
+  const band = getBandDetails(aqi);
+  const day = generateDayPlan(aqi, profile);
+  const indoor = generateIndoorTips(aqi, profile);
+  const swaps = generateSwapTips(aqi, profile);
+  const calc = calculateImpactSummary(reading.pm25, swaps);
+  const cigaretteLine = calculateCigaretteExposure(reading.pm25);
+  const sensitiveNotice = isSensitive(profile)
+    ? ' Your household includes sensitive members, so we use stricter advice.'
+    : '';
+  const verdict = `${band.msg}${sensitiveNotice} ${cigaretteLine}`.trim();
+
+  return {
+    reading,
+    band: { name: band.name, code: band.code, color: band.color, verdict },
+    day,
+    indoor,
+    swaps,
+    calc,
+    disclosures: IMPACT_DISCLOSURES,
+    aiEnhanced: false,
+    lang
+  };
+}
+
 /**
  * POST /api/plan
  * Single roundtrip: evaluates air reading + deterministic engine + optional Gemini rewrite.
@@ -50,64 +94,20 @@ router.get('/air', validate('query', cityQuerySchema), async (req, res, next) =>
 router.post('/plan', aiLimiter, validate('body', planBodySchema), async (req, res, next) => {
   try {
     const { city, profile, lang, useAi } = req.body;
-    let reading = req.body.reading;
-
-    // In production, when city is supplied, prioritize trusted server lookup
-    if (city) {
-      const liveReading = await getAirQuality(city);
-      if (liveReading.notFound) {
-        return next(new AppError('CITY_NOT_FOUND', 404, `Could not locate city "${city}".`));
-      }
-      reading = liveReading;
-    } else if (!reading) {
-      return next(new AppError('BAD_INPUT', 400, 'Either city or reading must be provided.'));
-    }
-
-    // Always sanitize reading.place against prompt injection or script payloads
-    if (reading && reading.place) {
-      reading.place = stripHtmlTags(truncate(reading.place, 100));
-    }
-
-    const aqi = reading.aqi;
-    const band = getBandDetails(aqi);
-    const day = generateDayPlan(aqi, profile);
-    const indoor = generateIndoorTips(aqi, profile);
-    const swaps = generateSwapTips(aqi, profile);
-    const calc = calculateImpactSummary(reading.pm25, swaps);
-    const cigaretteLine = calculateCigaretteExposure(reading.pm25);
-    const sensitiveNotice = isSensitive(profile)
-      ? ' Your household includes sensitive members, so we use stricter advice.'
-      : '';
-    const verdict = `${band.msg}${sensitiveNotice} ${cigaretteLine}`.trim();
-
-    const enginePlan = {
-      reading,
-      band: {
-        name: band.name,
-        code: band.code,
-        color: band.color,
-        verdict
-      },
-      day,
-      indoor,
-      swaps,
-      calc,
-      disclosures: IMPACT_DISCLOSURES,
-      aiEnhanced: false,
-      lang
-    };
+    const reading = await resolvePlanReading(city, req.body.reading);
+    const enginePlan = buildDeterministicPlan(reading, profile, lang);
 
     if (useAi) {
       const { plan, aiEnhanced } = await rewritePlanWithGemini({
         enginePlan,
         profile,
-        aqi,
+        aqi: reading.aqi,
         lang
       });
       return res.status(200).json({
         ...plan,
         reading,
-        calc,
+        calc: enginePlan.calc,
         disclosures: IMPACT_DISCLOSURES,
         aiEnhanced,
         lang

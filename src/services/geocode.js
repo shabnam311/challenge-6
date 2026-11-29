@@ -5,6 +5,15 @@ import { logger } from '../utils/logger.js';
 import { hashForLog } from '../utils/sanitize.js';
 import { lookupBuiltinCity } from '../config/cityCoordinates.js';
 
+function parseGoogleLocation(first, cityName) {
+  return {
+    latitude: first.geometry.location.lat,
+    longitude: first.geometry.location.lng,
+    name: first.address_components?.[0]?.long_name || cityName,
+    formattedAddress: first.formatted_address || cityName
+  };
+}
+
 /**
  * Geocode via Google Maps API when key is available.
  *
@@ -23,16 +32,7 @@ async function lookupGoogle(cityName) {
 
     const data = await res.json();
     if (data.results && data.results.length > 0) {
-      const first = data.results[0];
-      return {
-        resolved: true,
-        location: {
-          latitude: first.geometry.location.lat,
-          longitude: first.geometry.location.lng,
-          name: first.address_components?.[0]?.long_name || cityName,
-          formattedAddress: first.formatted_address || cityName
-        }
-      };
+      return { resolved: true, location: parseGoogleLocation(data.results[0], cityName) };
     }
     if (data.status === 'ZERO_RESULTS') {
       return { resolved: false, location: null, zeroResults: true };

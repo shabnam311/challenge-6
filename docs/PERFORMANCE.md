@@ -46,7 +46,7 @@ Clear Day enforces a two-tier caching strategy that prevents the common PWA pitf
 
 ### Service Worker Versioning:
 
-- Current cache name: `clear-day-v1.2.0`.
+- Current cache name: `clear-day-v1.3.0`.
 - Navigation requests use a **Network-First** strategy with a 3-second network timeout fallback to the cached shell.
 - Non-navigation static assets use Cache-First with stale-while-revalidate.
 - API requests bypass the service worker cache entirely and are handled via client-side localStorage fallback (`clear_day_last_plan`).

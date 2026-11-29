@@ -50,24 +50,33 @@ async function executePlanFallback(profile) {
   renderPlan({ reading: fallbackReading }, profile);
 }
 
-async function handleProfileSubmit(e) {
-  e.preventDefault();
-  const profile = readProfile(e.target);
+function validateCityInput(profile) {
   const cityErr = byId('cityErr');
   cityErr.textContent = '';
-
   if (profile.city.length < 2) {
     cityErr.textContent = 'Enter a city name with at least 2 letters.';
     byId('city')?.focus();
-    return;
+    return false;
   }
+  return true;
+}
 
+function setSubmittingState(isBusy) {
   const btn = byId('go');
   const box = byId('status');
-  btn.disabled = true;
-  btn.textContent = state.translations.buildingPlan || 'Checking the air…';
-  box?.setAttribute('aria-busy', 'true');
+  btn.disabled = isBusy;
+  btn.textContent = isBusy
+    ? state.translations.buildingPlan || 'Checking the air…'
+    : state.translations.buildPlan || 'Build my plan';
+  box?.setAttribute('aria-busy', String(isBusy));
+}
 
+async function handleProfileSubmit(e) {
+  e.preventDefault();
+  const profile = readProfile(e.target);
+  if (!validateCityInput(profile)) return;
+
+  setSubmittingState(true);
   currentPlanAbortController?.abort();
   currentPlanAbortController = new AbortController();
 
@@ -85,6 +94,7 @@ async function handleProfileSubmit(e) {
     if (err.name === 'AbortError') return;
 
     if (err.code === 'CITY_NOT_FOUND') {
+      const cityErr = byId('cityErr');
       cityErr.textContent =
         'We couldn’t find that city. Check the spelling or try a nearby larger city.';
       byId('city')?.focus();
@@ -93,9 +103,7 @@ async function handleProfileSubmit(e) {
 
     await executePlanFallback(profile);
   } finally {
-    btn.disabled = false;
-    btn.textContent = state.translations.buildPlan || 'Build my plan';
-    box?.setAttribute('aria-busy', 'false');
+    setSubmittingState(false);
   }
 }
 
@@ -138,22 +146,7 @@ function restoreSavedPlan() {
   }
 }
 
-export function init() {
-  initPreferences();
-
-  byId('profile')?.addEventListener('submit', handleProfileSubmit);
-  byId('askBtn')?.addEventListener('click', handleAskQuestion);
-  byId('shareBtn')?.addEventListener('click', sharePlan);
-  byId('rwaBtn')?.addEventListener('click', shareRwaBulletin);
-  byId('printBtn')?.addEventListener('click', () => window.print());
-
-  byId('q')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleAskQuestion();
-    }
-  });
-
+function registerNetworkListeners() {
   window.addEventListener('offline', () => {
     const notice = byId('offlineNotice');
     if (notice) {
@@ -176,7 +169,25 @@ export function init() {
       notice.hidden = false;
     }
   }
+}
 
+export function init() {
+  initPreferences();
+
+  byId('profile')?.addEventListener('submit', handleProfileSubmit);
+  byId('askBtn')?.addEventListener('click', handleAskQuestion);
+  byId('shareBtn')?.addEventListener('click', sharePlan);
+  byId('rwaBtn')?.addEventListener('click', shareRwaBulletin);
+  byId('printBtn')?.addEventListener('click', () => window.print());
+
+  byId('q')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAskQuestion();
+    }
+  });
+
+  registerNetworkListeners();
   restoreSavedPlan();
 
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
