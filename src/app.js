@@ -14,33 +14,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 /**
- * Express application factory.
- * Exported separately for automated testing without binding server ports.
+ * Configure standard Express middleware stack.
  *
- * @returns {express.Application}
+ * @param {express.Application} app
  */
-export function createApp() {
-  const app = express();
-
-  // Basic hardening
+function registerMiddleware(app) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Compression & security headers
   app.use(compression());
   app.use(configureSecurityHeaders());
   app.use(requestLogger);
   app.use(globalLimiter);
 
-  // Body parser with 8KB limit and JSON syntax validation
-  app.use(
-    express.json({
-      limit: '8kb',
-      strict: true
-    })
-  );
+  app.use(express.json({ limit: '8kb', strict: true }));
 
-  // Static assets with differentiated caching: no-cache for HTML/SW, long-term for versioned assets
   const publicDir = path.join(__dirname, '..', 'public');
   app.use(
     express.static(publicDir, {
@@ -62,24 +50,37 @@ export function createApp() {
     })
   );
 
-  // Enforce Cache-Control: no-store on all API endpoints
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     next();
   });
+}
 
-  // Route registration
+/**
+ * Register API routes and error handling.
+ *
+ * @param {express.Application} app
+ */
+function registerRoutes(app) {
   app.use(healthRoutes);
   app.use('/api', planRoutes);
   app.use('/api', askRoutes);
 
-  // Unknown API route 404 handler
-  app.all('/api/*', (req, _res, next) => {
+  app.use('/api', (req, _res, next) => {
     next(new AppError('NOT_FOUND', 404, `Endpoint ${req.method} ${req.path} does not exist.`));
   });
 
-  // Centralized error handler
   app.use(errorHandler);
+}
 
+/**
+ * Express application factory.
+ *
+ * @returns {express.Application}
+ */
+export function createApp() {
+  const app = express();
+  registerMiddleware(app);
+  registerRoutes(app);
   return app;
 }

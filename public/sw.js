@@ -1,9 +1,17 @@
-const CACHE_NAME = 'clear-day-v1.2.0';
+const CACHE_NAME = 'clear-day-v1.3.0';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './js/dom.js',
+  './js/constants.js',
+  './js/state.js',
+  './js/i18n.js',
+  './js/prefs.js',
+  './js/share.js',
+  './js/render.js',
+  './js/api.js',
   './manifest.webmanifest',
   './i18n/en.json',
   './i18n/hi.json',

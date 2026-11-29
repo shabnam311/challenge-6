@@ -114,8 +114,11 @@ sequenceDiagram
 | `src/server.js`   | Process lifecycle, graceful shutdown handler (SIGTERM/SIGINT)            | < 45          |
 | `src/app.js`      | Express app factory, middleware pipeline, static serving                 | < 70          |
 | `src/config/`     | Environment validation (`env.js`), emission factors, global constants    | < 60 each     |
+| `src/data/`       | Static geocoding dictionaries (`cities.json`)                            | External data |
 | `src/engine/`     | Pure deterministic calculation of exposure, tips, swaps, and impact      | < 90 each     |
 | `src/ai/`         | Gemini SDK integration, guardrails, schema definitions, prompt templates | < 130 each    |
 | `src/services/`   | Live atmospheric data, geocoding, Google Calendar link, LRU cache        | < 90 each     |
 | `src/middleware/` | Helmet CSP security, rate limiting, Zod validation, error handling       | < 80 each     |
+| `src/utils/`      | Shared async helpers (`sleep`, `withTimeout`), PII hashing, sanitizers   | < 50 each     |
+| `public/js/`      | Modular ES client architecture (dom, state, render, api, share, prefs)   | < 80 each     |
 | `public/`         | CSP-compliant accessible UI, CSS styles, PWA service worker, i18n JSON   | < 25 KB total |

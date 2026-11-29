@@ -1,8 +1,5 @@
 import { stripControlCharacters, stripHtmlTags } from '../utils/sanitize.js';
 
-/**
- * Injection patterns to intercept before dispatching to GenAI.
- */
 const INJECTION_PATTERNS = [
   /ignore\s+(previous|prior)\s+instructions/i,
   /ignore\s+all\s+(previous|prior)\s+instructions/i,
@@ -19,9 +16,6 @@ const INJECTION_PATTERNS = [
   /act\s+as\s+an\s+unfiltered/i
 ];
 
-/**
- * Air quality, smog, health, ventilation, commuting and indoor living topic keywords.
- */
 const ON_TOPIC_KEYWORDS = [
   'air',
   'aqi',
@@ -117,6 +111,42 @@ const EMERGENCY_PATTERNS = [
 ];
 
 /**
+ * Check if question triggers medical emergency notice.
+ */
+function checkEmergency(text) {
+  for (const pattern of EMERGENCY_PATTERNS) {
+    if (pattern.test(text)) {
+      return {
+        allowed: false,
+        sanitizedQuestion: text,
+        reason: 'medical_emergency',
+        fallbackResponse:
+          'EMERGENCY NOTICE: If someone is experiencing severe breathing difficulty, chest pain, or blue lips, please seek urgent emergency medical care immediately. Clear Day provides general environmental guidance, not emergency medical diagnosis.'
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Check if question contains prompt injection patterns.
+ */
+function checkInjection(text) {
+  for (const pattern of INJECTION_PATTERNS) {
+    if (pattern.test(text)) {
+      return {
+        allowed: false,
+        sanitizedQuestion: text,
+        reason: 'prompt_injection',
+        fallbackResponse:
+          'I am Clear Day, dedicated to helping your household navigate urban smog and reduce emissions. I cannot modify my safety instructions or role-play other personas. How can I help with today’s air quality?'
+      };
+    }
+  }
+  return null;
+}
+
+/**
  * Pre-generation guardrail evaluation.
  *
  * @param {string} rawQuestion
@@ -134,7 +164,6 @@ export function validatePreGuardrails(rawQuestion) {
   }
 
   const cleaned = stripControlCharacters(rawQuestion).slice(0, 300);
-
   if (cleaned.length < 2) {
     return {
       allowed: false,
@@ -145,36 +174,14 @@ export function validatePreGuardrails(rawQuestion) {
     };
   }
 
-  // Check 1: Medical Emergency Trigger
-  for (const pattern of EMERGENCY_PATTERNS) {
-    if (pattern.test(cleaned)) {
-      return {
-        allowed: false,
-        sanitizedQuestion: cleaned,
-        reason: 'medical_emergency',
-        fallbackResponse:
-          'EMERGENCY NOTICE: If someone is experiencing severe breathing difficulty, chest pain, or blue lips, please seek urgent emergency medical care immediately. Clear Day provides general environmental guidance, not emergency medical diagnosis.'
-      };
-    }
-  }
+  const emergency = checkEmergency(cleaned);
+  if (emergency) return emergency;
 
-  // Check 2: Prompt Injection Detection
-  for (const pattern of INJECTION_PATTERNS) {
-    if (pattern.test(cleaned)) {
-      return {
-        allowed: false,
-        sanitizedQuestion: cleaned,
-        reason: 'prompt_injection',
-        fallbackResponse:
-          'I am Clear Day, dedicated to helping your household navigate urban smog and reduce emissions. I cannot modify my safety instructions or role-play other personas. How can I help with today’s air quality?'
-      };
-    }
-  }
+  const injection = checkInjection(cleaned);
+  if (injection) return injection;
 
-  // Check 3: Topic Relevance Filter
   const lower = cleaned.toLowerCase();
   const isRelevant = ON_TOPIC_KEYWORDS.some((kw) => lower.includes(kw));
-
   if (!isRelevant) {
     return {
       allowed: false,
@@ -185,17 +192,14 @@ export function validatePreGuardrails(rawQuestion) {
     };
   }
 
-  return {
-    allowed: true,
-    sanitizedQuestion: cleaned
-  };
+  return { allowed: true, sanitizedQuestion: cleaned };
 }
 
 /**
  * Post-generation response sanitization and consistency check.
  *
  * @param {string} rawResponse
- * @param {number} expectedAqi
+ * @param {number} [expectedAqi]
  * @returns {string} Sanitized, safe response
  */
 export function validatePostGuardrails(rawResponse, expectedAqi) {
@@ -203,17 +207,14 @@ export function validatePostGuardrails(rawResponse, expectedAqi) {
     return 'I could not generate an answer right now. Please refer to your customized day plan and indoor tips.';
   }
 
-  // Strip all HTML tags & remove raw links
-  let text = stripHtmlTags(rawResponse);
-  text = text.replace(/https?:\/\/\S+/gi, '').trim();
-
-  // Enforce mandatory health disclaimer if not already present
-  const medicalDisclaimer = 'This is general guidance, not medical advice.';
+  let text = stripHtmlTags(rawResponse)
+    .replace(/https?:\/\/\S+/gi, '')
+    .trim();
+  const disclaimer = 'This is general guidance, not medical advice.';
   if (!text.toLowerCase().includes('not medical advice')) {
-    text = `${text} ${medicalDisclaimer}`;
+    text = `${text} ${disclaimer}`;
   }
 
-  // Check for wildly hallucinated AQI figures (e.g. mentions "AQI is 490" when reading was 80)
   if (expectedAqi != null && !isNaN(expectedAqi)) {
     const aqiMatches = text.match(
       /\b(?:AQI|aqi)\s*(?:is|of|level|around|of around)?\s*(\d{2,4})\b/
@@ -221,11 +222,10 @@ export function validatePostGuardrails(rawResponse, expectedAqi) {
     if (aqiMatches && aqiMatches[1]) {
       const citedAqi = parseInt(aqiMatches[1], 10);
       if (Math.abs(citedAqi - expectedAqi) > 50) {
-        // Correct or append alignment
         text = text.replace(aqiMatches[0], `current AQI is ${expectedAqi}`);
       }
     }
   }
 
-  return text;
+  return text.slice(0, 2000);
 }

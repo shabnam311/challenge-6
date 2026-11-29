@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../config/env.js';
-import { TIMEOUTS } from '../config/constants.js';
+import { TIMEOUTS, GEMINI_CONFIG } from '../config/constants.js';
 import {
   QA_SYSTEM_INSTRUCTION,
   PLAN_REWRITE_SYSTEM_INSTRUCTION,
@@ -13,18 +13,23 @@ import { planCache } from '../services/cache.js';
 import { getBandDetails, getBandIndex } from '../engine/aqiBands.js';
 import { logger } from '../utils/logger.js';
 import { hashForLog } from '../utils/sanitize.js';
+import { sleep, withTimeout } from '../utils/async.js';
 
 let aiClient = null;
 
 /**
- * Set mock client for unit testing
+ * Set mock client for unit testing.
+ *
+ * @param {Object|null} client
  */
 export function setGenAIClient(client) {
   aiClient = client;
 }
 
 /**
- * Lazy initializer for GoogleGenAI client
+ * Lazy initializer for GoogleGenAI client.
+ *
+ * @returns {GoogleGenAI|null}
  */
 export function getGenAIClient() {
   if (!aiClient && env.GEMINI_API_KEY) {
@@ -34,10 +39,62 @@ export function getGenAIClient() {
 }
 
 /**
+ * Execute an async operation with enforced timeout and jittered retry.
+ *
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @param {Object} [options]
+ * @param {number} [options.timeoutMs=TIMEOUTS.GEMINI_MS]
+ * @param {number} [options.retries=1]
+ * @returns {Promise<T>}
+ */
+export async function withTimeoutAndRetry(fn, options = {}) {
+  const timeoutMs = options.timeoutMs ?? TIMEOUTS.GEMINI_MS;
+  const maxRetries = options.retries ?? 1;
+
+  try {
+    return await withTimeout(fn(), timeoutMs, 'GEMINI_TIMEOUT');
+  } catch (firstErr) {
+    if (maxRetries <= 0) throw firstErr;
+
+    logger.warn('First Gemini attempt failed, retrying once...', { error: firstErr.message });
+    const jitter =
+      GEMINI_CONFIG.RETRY_JITTER_BASE_MS + Math.random() * GEMINI_CONFIG.RETRY_JITTER_RANDOM_MS;
+    await sleep(jitter);
+    return await withTimeout(fn(), timeoutMs, 'GEMINI_TIMEOUT');
+  }
+}
+
+/**
+ * Call Gemini models.generateContent with standard config parameters.
+ *
+ * @param {GoogleGenAI} client
+ * @param {Object} params
+ * @returns {Promise<string>}
+ */
+async function generateGeminiContent(client, params) {
+  const response = await client.models.generateContent({
+    model: env.GEMINI_MODEL || GEMINI_CONFIG.MODEL,
+    contents: params.contents,
+    config: {
+      systemInstruction: params.systemInstruction,
+      temperature: params.temperature ?? GEMINI_CONFIG.TEMPERATURE,
+      maxOutputTokens: params.maxOutputTokens,
+      ...(params.responseMimeType ? { responseMimeType: params.responseMimeType } : {}),
+      ...(params.responseSchema ? { responseSchema: params.responseSchema } : {})
+    }
+  });
+  return response.text;
+}
+
+/**
  * Deterministic rule-based local answer fallback.
  * Works with zero network and zero API keys.
  *
  * @param {Object} params
+ * @param {string} [params.question]
+ * @param {number} params.aqi
+ * @param {string} [params.place='your area']
  * @returns {string} Grounded local answer
  */
 export function getLocalFallbackAnswer({ question, aqi, place = 'your area' }) {
@@ -90,34 +147,23 @@ export async function askQuestion({
   profile = {},
   lang = 'en'
 }) {
-  // Step 1: Pre-guardrail check
-  const guardrailCheck = validatePreGuardrails(question);
-  if (!guardrailCheck.allowed) {
-    logger.info('Pre-guardrail caught query', {
-      reason: guardrailCheck.reason,
-      cityHash: hashForLog(city)
-    });
-    return {
-      answer: guardrailCheck.fallbackResponse,
-      source: 'guardrail_redirect'
-    };
+  const guard = validatePreGuardrails(question);
+  if (!guard.allowed) {
+    logger.info('Pre-guardrail caught query', { reason: guard.reason, cityHash: hashForLog(city) });
+    return { answer: guard.fallbackResponse, source: 'guardrail_redirect' };
   }
 
   const client = getGenAIClient();
   if (!client) {
     logger.info('No GEMINI_API_KEY configured, utilizing deterministic engine answer');
     return {
-      answer: getLocalFallbackAnswer({
-        question: guardrailCheck.sanitizedQuestion,
-        aqi,
-        place: city
-      }),
+      answer: getLocalFallbackAnswer({ question: guard.sanitizedQuestion, aqi, place: city }),
       source: 'engine_fallback'
     };
   }
 
   const prompt = buildQaPrompt({
-    question: guardrailCheck.sanitizedQuestion,
+    question: guard.sanitizedQuestion,
     aqi,
     pm25,
     city,
@@ -125,57 +171,24 @@ export async function askQuestion({
     lang
   });
 
-  // Call Gemini with timeout and retry logic
   try {
-    const executeCall = async () => {
-      const response = await client.models.generateContent({
-        model: env.GEMINI_MODEL,
+    const text = await withTimeoutAndRetry(() =>
+      generateGeminiContent(client, {
         contents: prompt,
-        config: {
-          systemInstruction: QA_SYSTEM_INSTRUCTION,
-          temperature: 0.3,
-          maxOutputTokens: 250
-        }
-      });
-      return response.text;
-    };
+        systemInstruction: QA_SYSTEM_INSTRUCTION,
+        temperature: GEMINI_CONFIG.TEMPERATURE,
+        maxOutputTokens: GEMINI_CONFIG.MAX_TOKENS_QA
+      })
+    );
 
-    let text;
-    try {
-      text = await Promise.race([
-        executeCall(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), TIMEOUTS.GEMINI_MS)
-        )
-      ]);
-    } catch (firstErr) {
-      // 1 retry with jitter on transient error
-      logger.warn('First Gemini attempt failed, retrying once...', { error: firstErr.message });
-      await new Promise((r) => setTimeout(r, 150 + Math.random() * 100));
-      text = await Promise.race([
-        executeCall(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), TIMEOUTS.GEMINI_MS)
-        )
-      ]);
-    }
-
-    const safeAnswer = validatePostGuardrails(text, aqi);
-    return {
-      answer: safeAnswer,
-      source: 'gemini'
-    };
+    return { answer: validatePostGuardrails(text, aqi), source: 'gemini' };
   } catch (err) {
     logger.error('Gemini Q&A failed, gracefully falling back to deterministic engine', {
       error: err.message,
       cityHash: hashForLog(city)
     });
     return {
-      answer: getLocalFallbackAnswer({
-        question: guardrailCheck.sanitizedQuestion,
-        aqi,
-        place: city
-      }),
+      answer: getLocalFallbackAnswer({ question: guard.sanitizedQuestion, aqi, place: city }),
       source: 'engine_fallback'
     };
   }
@@ -195,39 +208,26 @@ export async function askQuestion({
 export async function rewritePlanWithGemini({ enginePlan, profile, aqi, lang = 'en' }) {
   const cacheKey = `${getBandIndex(aqi)}_${JSON.stringify(profile)}_${lang}`;
   const cached = planCache.get(cacheKey);
-  if (cached) {
-    return { plan: cached, aiEnhanced: true };
-  }
+  if (cached) return { plan: cached, aiEnhanced: true };
 
   const client = getGenAIClient();
-  if (!client) {
-    return { plan: enginePlan, aiEnhanced: false };
-  }
+  if (!client) return { plan: enginePlan, aiEnhanced: false };
 
   const prompt = buildPlanRewritePrompt({ enginePlan, profile, lang });
 
   try {
-    const executeCall = async () => {
-      const response = await client.models.generateContent({
-        model: env.GEMINI_MODEL,
-        contents: prompt,
-        config: {
+    const rawJson = await withTimeoutAndRetry(
+      () =>
+        generateGeminiContent(client, {
+          contents: prompt,
           systemInstruction: PLAN_REWRITE_SYSTEM_INSTRUCTION,
-          temperature: 0.3,
-          maxOutputTokens: 1200,
+          temperature: GEMINI_CONFIG.TEMPERATURE,
+          maxOutputTokens: GEMINI_CONFIG.MAX_TOKENS_REWRITE,
           responseMimeType: 'application/json',
           responseSchema: geminiPlanResponseSchema
-        }
-      });
-      return response.text;
-    };
-
-    const rawJson = await Promise.race([
-      executeCall(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), TIMEOUTS.GEMINI_MS)
-      )
-    ]);
+        }),
+      { retries: 0 }
+    );
 
     const parsed = JSON.parse(rawJson);
     const validated = planRewriteZodSchema.safeParse(parsed);
@@ -239,7 +239,6 @@ export async function rewritePlanWithGemini({ enginePlan, profile, aqi, lang = '
       return { plan: enginePlan, aiEnhanced: false };
     }
 
-    // Preserve original impact statements to guarantee 100% mathematical fidelity
     const mergedPlan = {
       ...enginePlan,
       verdictSummary: validated.data.verdictSummary,

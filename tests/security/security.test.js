@@ -43,6 +43,17 @@ describe('Security: Hardening & Vulnerability Defenses', () => {
     // Strict regex searching for innerHTML assignment or access
     const innerHtmlMatches = content.match(/\.innerHTML\b/g);
     expect(innerHtmlMatches).toBeNull();
+
+    // Also verify all modular client files in public/js
+    const jsDir = path.join(__dirname, '../../public/js');
+    if (fs.existsSync(jsDir)) {
+      for (const file of fs.readdirSync(jsDir)) {
+        if (file.endsWith('.js')) {
+          const modContent = fs.readFileSync(path.join(jsDir, file), 'utf8');
+          expect(modContent.match(/\.innerHTML\b/g)).toBeNull();
+        }
+      }
+    }
   });
 
   test('inertly escapes or strips XSS payloads in inputs and sanitizers', () => {

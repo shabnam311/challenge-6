@@ -79,4 +79,13 @@ export const TIMEOUTS = {
   GEMINI_MS: 8000
 };
 
+export const GEMINI_CONFIG = {
+  MODEL: 'gemini-2.5-flash',
+  TEMPERATURE: 0.3,
+  MAX_TOKENS_QA: 250,
+  MAX_TOKENS_REWRITE: 1200,
+  RETRY_JITTER_BASE_MS: 150,
+  RETRY_JITTER_RANDOM_MS: 100
+};
+
 export const SENSITIVE_PROFILES = ['kids', 'elders', 'preg', 'cond'];

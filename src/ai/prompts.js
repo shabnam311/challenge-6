@@ -42,13 +42,27 @@ CRITICAL RULES:
  * @param {string} [options.lang='en']
  * @returns {string}
  */
+function formatProfileSummary(p = {}) {
+  const k = p.kids ? 'Yes' : 'No';
+  const e = p.elders ? 'Yes' : 'No';
+  const pr = p.preg ? 'Yes' : 'No';
+  const c = p.cond ? 'Yes' : 'No';
+  const pur = p.purifier ? 'Yes' : 'No';
+  return `Children under 12: ${k}, Seniors over 65: ${e}, Pregnant: ${pr}, Chronic Respiratory/Heart Conditions: ${c}, Purifier: ${pur}`;
+}
+
 export function buildQaPrompt({ question, aqi, pm25, city, profile = {}, lang = 'en' }) {
+  const profileSummary = formatProfileSummary(profile);
+  const location = city || 'Unknown';
+  const pm25Text = pm25 ?? 'N/A';
+  const commute = `${profile.mode || 'N/A'}, ${profile.km ?? 'N/A'} km one-way`;
+
   return `Context:
-- Location: ${city || 'Unknown'}
-- Air Quality: US AQI ${aqi}, PM2.5: ${pm25 ?? 'N/A'} µg/m³
-- Household Profile: Children under 12: ${profile.kids ? 'Yes' : 'No'}, Seniors over 65: ${profile.elders ? 'Yes' : 'No'}, Pregnant: ${profile.preg ? 'Yes' : 'No'}, Chronic Respiratory/Heart Conditions: ${profile.cond ? 'Yes' : 'No'}
-- Commute: ${profile.mode || 'N/A'}, ${profile.km ?? 'N/A'} km one-way
-- Cooking fuel: ${profile.fuel || 'N/A'}, Has air purifier: ${profile.purifier ? 'Yes' : 'No'}
+- Location: ${location}
+- Air Quality: US AQI ${aqi}, PM2.5: ${pm25Text} µg/m³
+- Household Profile: ${profileSummary}
+- Commute: ${commute}
+- Cooking fuel: ${profile.fuel || 'N/A'}
 - Target Response Language: ${lang}
 
 User question to answer in ${lang}:

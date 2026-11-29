@@ -9,7 +9,6 @@ import crypto from 'node:crypto';
 export function stripControlCharacters(str) {
   if (typeof str !== 'string') return '';
   // Remove control characters except newline and tab
-  // eslint-disable-next-line no-control-regex
   return str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim();
 }
 
